@@ -407,7 +407,11 @@ internal static class KdbxReader
         if (seed.Length != 32) throw Damaged();
         using var aes = Aes.Create();
         aes.Key = seed;
-        aes.Mode = CipherMode.ECB;
+        // ECB is required by the KeePass AES-KDF definition (KDBX 3.1 / 4) and is not used to encrypt data: each round
+        // encrypts the 32-byte composite key (a uniformly random SHA-256 output) under the database's random seed, and
+        // the result is hashed into the key. Deterministic output is the point of a KDF; any other mode would derive a
+        // different key and no KeePass database would open. (CodeQL cs/ecb-encryption: false positive.)
+        aes.Mode = CipherMode.ECB; // codeql[cs/ecb-encryption]
         aes.Padding = PaddingMode.None;
         var buf = (byte[])compositeKey.Clone();
         var tmp = new byte[32];

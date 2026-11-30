@@ -155,10 +155,10 @@
     <div class="dl">
       <img src="assets/logo.svg" alt="" width="72" height="72">
       <h2 data-i18n="dl.title">Get Phrasia</h2>
-      <p class="muted" data-i18n="dl.sub">Windows 10 (1607+) or 11, 64-bit. No installation, no .NET needed.</p>
+      <p class="muted" data-i18n="dl.sub">Windows 10 (1607+) or 11, 64-bit. Per-user install without admin rights (or a portable zip), no .NET needed, updates with one click.</p>
       <a class="btn btn-primary btn-lg" href="https://github.com/LUKICSLA/Phrasia/releases/latest" data-dl>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>
-        <span><span data-i18n="dl.btn">Download Phrasia.exe</span> <small id="size"></small></span>
+        <span><span data-i18n="dl.btn">Download Phrasia</span> <small id="size"></small></span>
       </a>
       <p class="small"><a href="https://github.com/LUKICSLA/Phrasia/releases" target="_blank" rel="noopener" data-i18n="dl.all">All releases &amp; changelog</a></p>
 
@@ -171,7 +171,7 @@
           <b data-i18n="dl.verify.t">Verify the file</b>
           <p data-i18n="dl.verify">Compare the SHA-256 with the one in the release:</p>
           <div class="code">
-            <code id="hashcmd">Get-FileHash .\Phrasia.exe -Algorithm SHA256</code>
+            <code id="hashcmd">Get-FileHash .\Phrasia-win-Setup.exe -Algorithm SHA256</code>
             <button type="button" class="copy" data-copy="hashcmd" data-i18n="copy">Copy</button>
           </div>
         </div>

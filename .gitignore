@@ -13,6 +13,8 @@ x86/
 [Aa][Rr][Mm]64/
 *.binlog
 [Aa]rtifacts/
+## Velopack release packages (tools/release.ps1) – uploaded to GitHub Releases
+[Rr]eleases/
 
 ## Visual Studio / Rider / VS Code (per-user state)
 .vs/

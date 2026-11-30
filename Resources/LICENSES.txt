@@ -36,6 +36,11 @@ Konscious.Security.Cryptography.Argon2 (Argon2id key derivation)
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   SOFTWARE.
 
+Velopack (installer and in-place updates)
+  https://github.com/velopack/velopack
+  License: MIT – Copyright (c) 2024 Velopack Ltd. The MIT license text is the
+  same as reproduced for Konscious.Security.Cryptography.Argon2 above.
+
 Konscious.Security.Cryptography.Blake2 (BLAKE2b, dependency of the Argon2 package)
   https://github.com/kmaragon/Konscious.Security.Cryptography
   License: MIT – same repository, author and license text as

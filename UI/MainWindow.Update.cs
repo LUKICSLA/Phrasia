@@ -1,17 +1,24 @@
-using System.Net.Http;
 using System.Windows;
 
 namespace Phrasia;
 
-/// <summary>Startup update check: shows a banner with a link to the GitHub release when a newer version exists.</summary>
+/// <summary>Update check through Velopack: shows a banner when a newer version exists; "Update" downloads it,
+/// closes Phrasia through the normal close path and restarts into the new version.</summary>
 public partial class MainWindow
 {
-    private UpdateInfo? _update;
+    private AppUpdate? _update;
+    private bool _updateRunning;
 
     /// <summary>When enabled in Settings, checks GitHub in the background a few seconds after start.</summary>
     private void InitUpdateCheck()
     {
-        if (_presetFile.CheckForUpdates) _ = CheckForUpdateAsync(TimeSpan.FromSeconds(3));
+        if (!_presetFile.CheckForUpdates) return;
+        if (!AppUpdater.CanUpdate)
+        {
+            Log.Info("Update check skipped: this copy was not installed by Setup.exe or Portable.zip");
+            return;
+        }
+        _ = CheckForUpdateAsync(TimeSpan.FromSeconds(3));
     }
 
     /// <summary>Queries GitHub; any failure (offline, proxy, rate limit) is only logged – the app works the same.</summary>
@@ -20,8 +27,7 @@ public partial class MainWindow
         try
         {
             await Task.Delay(delay);
-            var current = typeof(MainWindow).Assembly.GetName().Version ?? new Version(1, 0, 0);
-            var update = await UpdateChecker.CheckAsync(current);
+            var update = await AppUpdater.CheckAsync();
             if (update is null)
             {
                 Log.Info("Update check: Phrasia {Version} is up to date", AppVersion);
@@ -35,8 +41,7 @@ public partial class MainWindow
             Log.Info("Update check: {Version} available", update.Version.ToString(3));
             ShowUpdateBanner(update);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException
-                                      or System.IO.IOException)
+        catch (Exception ex)
         {
             Log.Info("Update check skipped: {Reason}", ex.Message); // offline etc. – not an error for the user
         }
@@ -47,10 +52,18 @@ public partial class MainWindow
     /// Messages are shown over <paramref name="owner"/> (the Settings window).</summary>
     internal async Task CheckForUpdatesNowAsync(Window owner)
     {
+        if (!AppUpdater.CanUpdate)
+        {
+            var open = AppMessageBox.Show(owner,
+                "This copy of Phrasia was not installed with Phrasia-win-Setup.exe or Phrasia-win-Portable.zip, " +
+                "so it cannot update itself.\n\nOpen the releases page on GitHub?",
+                "Check for updates", MessageBoxButton.YesNo, MessageBoxImage.Information, MessageBoxResult.Yes);
+            if (open == MessageBoxResult.Yes) OpenUrl(AppUpdater.ReleasesPage);
+            return;
+        }
         try
         {
-            var current = typeof(MainWindow).Assembly.GetName().Version ?? new Version(1, 0, 0);
-            var update = await UpdateChecker.CheckAsync(current);
+            var update = await AppUpdater.CheckAsync();
             if (update is null)
             {
                 Log.Info("Manual update check: Phrasia {Version} is up to date", AppVersion);
@@ -62,12 +75,14 @@ public partial class MainWindow
             Log.Info("Manual update check: {Version} available", update.Version.ToString(3));
             ShowUpdateBanner(update);
             var answer = AppMessageBox.Show(owner,
-                $"Phrasia {update.Version.ToString(3)} is available – you have {AppVersion}.\n\nOpen the release page on GitHub?",
+                $"Phrasia {update.Version.ToString(3)} is available – you have {AppVersion}.\n\n" +
+                "Download and install it now? Phrasia will close and restart.",
                 "Check for updates", MessageBoxButton.YesNo, MessageBoxImage.Information, MessageBoxResult.Yes);
-            if (answer == MessageBoxResult.Yes) UpdateDownload_Click(owner, new RoutedEventArgs());
+            if (answer != MessageBoxResult.Yes) return;
+            owner.Close(); // the Settings window must not stay open while the main window closes
+            await InstallUpdateAsync(update);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException
-                                      or System.IO.IOException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             Log.Info("Manual update check failed: {Reason}", ex.Message);
             AppMessageBox.Show(owner,
@@ -77,16 +92,60 @@ public partial class MainWindow
     }
 
     /// <summary>Remembers the offered release and shows the update banner.</summary>
-    private void ShowUpdateBanner(UpdateInfo update)
+    private void ShowUpdateBanner(AppUpdate update)
     {
         _update = update;
         UpdateText.Text = $"Phrasia {update.Version.ToString(3)} is available – you have {AppVersion}.";
         UpdateBanner.Visibility = Visibility.Visible;
     }
 
-    /// <summary>Opens the release page in the browser (always a github.com/LUKICSLA/Phrasia link).</summary>
-    private void UpdateDownload_Click(object sender, RoutedEventArgs e) =>
-        OpenUrl(_update?.Url is { } url && UpdateChecker.IsTrustedReleaseUrl(url) ? url : UpdateChecker.ReleasesPage);
+    private async void UpdateInstall_Click(object sender, RoutedEventArgs e)
+    {
+        if (_update is not null) await InstallUpdateAsync(_update);
+    }
+
+    /// <summary>Downloads the update, then closes Phrasia through the normal close path (secrets cleared, settings
+    /// saved, vault disposed) and lets the Velopack updater apply it and restart. If closing is refused (a vault
+    /// operation is still running) the update is not applied and the user can try again.</summary>
+    private async Task InstallUpdateAsync(AppUpdate update)
+    {
+        if (_updateRunning) return;
+        _updateRunning = true;
+        UpdateButton.IsEnabled = false;
+        string version = update.Version.ToString(3);
+        bool closed = false;
+        try
+        {
+            Log.Info("Update: downloading {Version}", version);
+            await AppUpdater.DownloadAsync(update, p =>
+                Dispatcher.BeginInvoke(() => UpdateText.Text = $"Downloading Phrasia {version}… {p} %"));
+
+            UpdateText.Text = $"Phrasia {version} is ready – restarting…";
+            Closed += (_, _) => closed = true;
+            Close(); // Window_Closing may cancel (vault busy)
+            if (!closed)
+            {
+                UpdateText.Text = $"Phrasia {version} is downloaded – click Update again once the vault operation finishes.";
+                return;
+            }
+            Log.Info("Update: applying {Version} and restarting", version);
+            AppUpdater.ApplyOnExit(update);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log.Error(ex, "Update to {Version} failed", version);
+            if (closed) return; // window already gone – nothing to show it on; the log has the details
+            UpdateText.Text = $"Phrasia {version} is available – you have {AppVersion}.";
+            AppMessageBox.Show(this, "The update could not be downloaded or installed:\n" + ex.Message +
+                "\n\nYou can download it manually from the GitHub releases page.", "Update",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _updateRunning = false;
+            UpdateButton.IsEnabled = true;
+        }
+    }
 
     /// <summary>Remembers the offered version so it is not shown again.</summary>
     private void UpdateSkip_Click(object sender, RoutedEventArgs e)

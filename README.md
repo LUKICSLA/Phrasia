@@ -22,8 +22,9 @@ new versions on GitHub, which you can turn off.
 - Generated passwords are hidden by default
 
 **Updates**
-- Checks GitHub for a newer release at startup and shows a download link (nothing is installed
-  automatically; can be turned off in Settings)
+- Checks GitHub for a newer release at startup (can be turned off in Settings)
+- One click on **Update** downloads the new version (a small delta when possible) and restarts
+  into it. Nothing is downloaded or installed without the user clicking.
 
 **Look & feel**
 
@@ -80,8 +81,14 @@ new versions on GitHub, which you can turn off.
 
 ## Download
 
-Get the latest `Phrasia.exe` from [Releases](../../releases). It is a single self-contained file —
-no installation and no .NET runtime needed.
+Get the latest release from [Releases](../../releases) — no .NET runtime needed either way:
+
+- `Phrasia-win-Setup.exe` – installs per user (no admin rights) into `%LocalAppData%\Phrasia`
+  and can update itself in place.
+- `Phrasia-win-Portable.zip` – no installation: extract it anywhere and run `Phrasia.exe`.
+  It updates itself in place as well.
+
+The vault, settings and logs live in your user profile, so both share them.
 
 > [!NOTE]
 >
@@ -91,7 +98,7 @@ no installation and no .NET runtime needed.
 > [!TIP]
 >
 > Verify the download by comparing its SHA-256 checksum with the one published in the release:
-> `Get-FileHash .\Phrasia.exe -Algorithm SHA256`
+> `Get-FileHash .\Phrasia-win-Setup.exe -Algorithm SHA256`
 
 ## Requirements
 
@@ -108,6 +115,14 @@ dotnet publish Phrasia.Wpf.csproj -c Release -p:PublishProfile=FolderProfile
 >
 > The executable is created in `bin\Release\net8.0-windows\publish\win-x64\Phrasia.exe`.
 > The first build downloads the .NET runtime packs from NuGet, so it needs an internet connection.
+
+Release packages (installer, portable zip and update packages) are built with
+[Velopack](https://velopack.io):
+
+```powershell
+./tools/release.ps1            # output in Releases\
+./tools/release.ps1 -Upload    # also creates a draft GitHub release (needs $env:GITHUB_TOKEN)
+```
 
 ---
 
