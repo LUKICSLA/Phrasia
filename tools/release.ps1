@@ -34,13 +34,16 @@ dotnet tool restore
 if ($LASTEXITCODE) { throw "dotnet tool restore failed" }
 
 if (Test-Path $publishDir) { Remove-Item $publishDir -Recurse -Force }
+# start clean: leftovers of this version would make vpk refuse to pack; the previous release is re-downloaded below
+if (Test-Path $releasesDir) { Remove-Item $releasesDir -Recurse -Force }
 dotnet publish Phrasia.Wpf.csproj -c Release -r win-x64 --self-contained true `
     -p:PublishSingleFile=false -p:DebugType=none -p:DebugSymbols=false -o $publishDir
 if ($LASTEXITCODE) { throw "dotnet publish failed" }
 
 # previous release -> delta package (no release yet / offline is fine: only a full package is made)
 $ErrorActionPreference = "Continue" # vpk logs to stderr; Windows PowerShell would treat that as fatal
-dotnet vpk download github --repoUrl $RepoUrl -o $releasesDir
+$tokenArgs = if ($env:GITHUB_TOKEN) { @("--token", $env:GITHUB_TOKEN) } else { @() } # avoids API rate limits in CI
+dotnet vpk download github --repoUrl $RepoUrl -o $releasesDir @tokenArgs
 $downloadFailed = $LASTEXITCODE
 $ErrorActionPreference = "Stop"
 if ($downloadFailed) { Write-Warning "Previous release not downloaded - building a full package only." }
