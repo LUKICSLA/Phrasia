@@ -27,6 +27,21 @@ $version = ($proj.Project.PropertyGroup | Where-Object { $_.Version } | Select-O
 if (-not $version) { throw "Version not found in Phrasia.Wpf.csproj" }
 Write-Host "Phrasia $version" -ForegroundColor Cyan
 
+if ($Upload) {
+    # fail before building: vpk cannot upload into an existing release (e.g. an older non-Velopack one)
+    if (-not $env:GITHUB_TOKEN) { throw "Set `$env:GITHUB_TOKEN to upload." }
+    $api = $RepoUrl -replace "^https://github\.com/", "https://api.github.com/repos/"
+    $headers = @{ Authorization = "Bearer $env:GITHUB_TOKEN"; Accept = "application/vnd.github+json"; "User-Agent" = "phrasia-release" }
+    $exists = $true
+    try { Invoke-RestMethod "$api/releases/tags/v$version" -Headers $headers | Out-Null }
+    catch {
+        if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 404) { $exists = $false } else { throw }
+    }
+    if ($exists) {
+        throw "Release v$version already exists on GitHub. Increase <Version> in Phrasia.Wpf.csproj (and the tag) and try again."
+    }
+}
+
 $publishDir = Join-Path $root "artifacts\velopack-publish"
 $releasesDir = Join-Path $root "Releases"
 
@@ -57,7 +72,6 @@ Get-ChildItem $releasesDir -File | Where-Object { $_.Name -match "Setup\.exe$|Po
     ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name }
 
 if ($Upload) {
-    if (-not $env:GITHUB_TOKEN) { throw "Set `$env:GITHUB_TOKEN to upload." }
     dotnet vpk upload github --repoUrl $RepoUrl --token $env:GITHUB_TOKEN -o $releasesDir `
         --tag "v$version" --releaseName "Phrasia $version"
     if ($LASTEXITCODE) { throw "vpk upload failed" }

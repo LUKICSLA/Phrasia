@@ -30,7 +30,7 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 8.0.x
 
@@ -61,9 +61,10 @@ jobs:
         run: ./tools/release.ps1 -Upload
 
       - name: Upload packages as workflow artifact
-        uses: actions/upload-artifact@v4
+        if: success() || failure() # keep whatever was built, also when the upload to GitHub failed
+        uses: actions/upload-artifact@v7
         with:
           name: phrasia-velopack
           path: Releases/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
