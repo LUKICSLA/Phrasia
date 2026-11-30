@@ -320,7 +320,7 @@ internal sealed class SettingsDialog : Window
         return Page("Updates & logs",
             Section("UPDATES", first: true),
             updateRow,
-            ToggleHint("Only the app version is sent to GitHub. Nothing is downloaded or installed automatically."),
+            ToggleHint("Only GitHub's release list is read – nothing about you or the vault is sent. An update is downloaded and installed only when you click Update."),
             skippedRow,
             Section("LOG"),
             Row("Logging", _logLevel,

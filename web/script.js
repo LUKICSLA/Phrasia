@@ -41,8 +41,8 @@
     "know.audit.t": "Bez auditu",
     "know.audit": "Phrasia je osobný projekt bez nezávislého bezpečnostného auditu. Rob si zálohy a používaj ju na počítači, ktorému veríš.",
     "dl.title": "Stiahni si Phrasiu",
-    "dl.sub": "Windows 10 (1607+) alebo 11, 64-bit. Bez inštalácie, .NET netreba.",
-    "dl.btn": "Stiahnuť Phrasia.exe",
+    "dl.sub": "Windows 10 (1607+) alebo 11, 64-bit. Inštalácia bez admin práv (alebo portable zip), .NET netreba, aktualizácia jedným klikom.",
+    "dl.btn": "Stiahnuť Phrasiu",
     "dl.all": "Všetky verzie a zmeny",
     "dl.ss": "Súbor nie je digitálne podpísaný, takže Windows môže zobraziť varovanie. Klikni na <em>Ďalšie informácie → Spustiť aj tak</em>.",
     "dl.verify.t": "Over si súbor",
@@ -106,7 +106,7 @@
     .then(r => (r.ok ? r.json() : Promise.reject()))
     .then(rel => {
       if (rel.tag_name) document.getElementById("ver").textContent = rel.tag_name.startsWith("v") ? rel.tag_name : "v" + rel.tag_name;
-      const exe = (rel.assets || []).find(a => /\.exe$/i.test(a.name));
+      const exe = (rel.assets || []).find(a => /-Setup\.exe$/i.test(a.name));
       if (!exe) return;
       document.querySelectorAll("[data-dl]").forEach(a => { a.href = exe.browser_download_url; });
       document.getElementById("size").textContent = `· ${(exe.size / 1048576).toFixed(0)} MB`;

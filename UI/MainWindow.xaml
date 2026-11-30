@@ -60,11 +60,11 @@
                 <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="10,5" Margin="6,0,0,0"
                         VerticalAlignment="Center" Content="Skip this version" Click="UpdateSkip_Click"
                         ToolTip="Do not offer this version again"/>
-                <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Padding="12,5" Margin="12,0,0,0"
-                        VerticalAlignment="Center" Click="UpdateDownload_Click" ToolTip="Open the release page on GitHub">
+                <Button x:Name="UpdateButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Padding="12,5" Margin="12,0,0,0"
+                        VerticalAlignment="Center" Click="UpdateInstall_Click" ToolTip="Download the update, close Phrasia and restart into the new version">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Style="{StaticResource Icon}" Text="&#xE896;" FontSize="12" Margin="0,0,6,0"/>
-                        <TextBlock Text="Download"/>
+                        <TextBlock Text="Update"/>
                     </StackPanel>
                 </Button>
                 <TextBlock Style="{StaticResource Icon}" Text="&#xE895;" Foreground="{DynamicResource AccentBrush}"/>
