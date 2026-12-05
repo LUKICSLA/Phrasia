@@ -3,21 +3,7 @@ using System.Security.Cryptography;
 
 namespace Phrasia;
 
-/// <summary>
-/// Decrypts the embedded resources (word lists) stored in the .exe as AES-256-GCM.
-///
-/// IMPORTANT – HONEST ABOUT STRENGTH: this is obfuscation, not vault-grade protection.
-/// The vault is protected by the user's password, which is NOT in the app. The word lists, however,
-/// must load without any password (at startup, for the generator), so the key must be derivable from
-/// the app itself. Therefore: in a hex editor (HxD) the resources look like random bytes and cannot be
-/// read or guessed; but anyone who disassembles the .exe and runs its own code can reconstruct the key.
-/// The goal is "make it as hard as possible", not impossible – which is unachievable for data the app
-/// reads itself without a password.
-///
-/// The key is not stored as a single block: at runtime it is assembled from several scattered parts, and
-/// HKDF derives a distinct key per resource. Resource format: [nonce 12][ciphertext][tag 16],
-/// AAD = resource name (swapping files is detected).
-/// </summary>
+/// <summary>Decrypts the embedded resources (word lists) stored in the .exe as AES-256-GCM</summary>
 internal static class ResourceProtection
 {
     private const int NonceSize = 12, TagSize = 16, KeySize = 32;
@@ -30,7 +16,7 @@ internal static class ResourceProtection
     private static readonly byte[] Pepper = "Phrasia embedded resource vault | do not treat as real key"u8.ToArray();
     private static readonly byte[] HkdfSalt = { 0x63, 0x1A, 0xBF, 0x04, 0x7D, 0x2E, 0x95, 0xC8, 0x50, 0x3B, 0xE7, 0x16, 0x8C, 0x41, 0xA9, 0xD2 };
 
-    /// <summary>Assembles the 32-byte "master" from all parts (at runtime only, never stored).</summary>
+    /// <summary>Assembles the 32-byte "master" from all parts (at runtime only, never stored)</summary>
     private static byte[] Assemble()
     {
         var buf = new byte[P1.Length + P2.Length + P3.Length + P4.Length + Pepper.Length];
@@ -46,7 +32,7 @@ internal static class ResourceProtection
         return master;
     }
 
-    /// <summary>Key for a specific resource – distinct per name (HKDF-SHA256).</summary>
+    /// <summary>Key for a specific resource – distinct per name (HKDF-SHA256)</summary>
     private static byte[] KeyFor(string resourceName)
     {
         var master = Assemble();
@@ -63,7 +49,7 @@ internal static class ResourceProtection
         }
     }
 
-    /// <summary>Decrypts an embedded [nonce][ct][tag] resource. AAD = resource name.</summary>
+    /// <summary>Decrypts an embedded [nonce][ct][tag] resource</summary>
     public static byte[] Decrypt(string resourceName, byte[] blob)
     {
         if (blob.Length < NonceSize + TagSize)
@@ -86,7 +72,7 @@ internal static class ResourceProtection
         }
     }
 
-    /// <summary>Encrypts a resource as [nonce 12][ciphertext][tag 16], AAD = resource name. Used by tools/ResourcePacker to regenerate Resources/r_*.bin from the plain word lists.</summary>
+    /// <summary>Encrypts a resource as [nonce 12][ciphertext][tag 16], AAD = resource name</summary>
     public static byte[] Encrypt(string resourceName, byte[] plain)
     {
         var key = KeyFor(resourceName);

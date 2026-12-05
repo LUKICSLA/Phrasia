@@ -4,7 +4,7 @@ using System.Windows.Media;
 
 namespace Phrasia;
 
-/// <summary>Modal dialog that asks for the master password (to confirm sensitive actions), optionally a PIM.</summary>
+/// <summary>Modal dialog that asks for the master password (to confirm sensitive actions), optionally a PIM</summary>
 internal sealed class PasswordPrompt : Window
 {
     private readonly PasswordBox _box = new()
@@ -13,13 +13,13 @@ internal sealed class PasswordPrompt : Window
     };
     private readonly TextBox? _pimBox;
 
-    /// <summary>The password the user entered.</summary>
+    /// <summary>The password the user entered</summary>
     public string Password => _box.Password;
 
-    /// <summary>The entered PIM (0 = blank/none); only present when the prompt was created with askPim.</summary>
+    /// <summary>The entered PIM (0 = blank/none); only present when the prompt was created with askPim</summary>
     public int Pim => _pimBox is not null && int.TryParse(_pimBox.Text.Trim(), out var v) ? v : 0;
 
-    /// <summary>Builds the dialog with a message, a password box, and (when askPim) an optional numeric PIM box.</summary>
+    /// <summary>Builds the dialog with a message, a password box, and (when askPim) an optional numeric PIM box</summary>
     public PasswordPrompt(Window owner, string message, bool askPim = false)
     {
         Owner = owner;

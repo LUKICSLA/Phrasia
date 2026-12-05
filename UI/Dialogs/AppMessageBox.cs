@@ -7,11 +7,7 @@ using System.Windows.Media;
 
 namespace Phrasia;
 
-/// <summary>
-/// Message box in the app's design – a drop-in replacement for <see cref="MessageBox"/>: same buttons, icons,
-/// default button and results, the matching system sound, Enter = default button, Esc/× = the safe choice
-/// (Cancel, or No for Yes/No), Ctrl+C copies the text. Falls back to the system message box if it cannot be built.
-/// </summary>
+/// <summary>Message box in the app's design – a drop-in replacement for <see cref="MessageBox"/>: same buttons, icons, default button and results, the matching system sound, Enter = default button, Esc/* = the safe choice (Cancel, or No for Yes/No), Ctrl+C copies the text</summary>
 internal sealed class AppMessageBox : Window
 {
     private static readonly Color ErrorColor = Color.FromRgb(0xC6, 0x28, 0x28);
@@ -22,7 +18,7 @@ internal sealed class AppMessageBox : Window
     private readonly MessageBoxResult _closeResult;
     private MessageBoxResult _result;
 
-    /// <summary>Shows a message owned by <paramref name="owner"/> and returns the button the user chose.</summary>
+    /// <summary>Shows a message owned by <paramref name="owner"/> and returns the button the user chose</summary>
     public static MessageBoxResult Show(Window? owner, string text, string caption = MainWindow.AppName,
         MessageBoxButton buttons = MessageBoxButton.OK, MessageBoxImage icon = MessageBoxImage.None,
         MessageBoxResult defaultResult = MessageBoxResult.None)
@@ -44,13 +40,13 @@ internal sealed class AppMessageBox : Window
         return box._result;
     }
 
-    /// <summary>Shows a message without an owner window (centred on the screen).</summary>
+    /// <summary>Shows a message without an owner window (centred on the screen)</summary>
     public static MessageBoxResult Show(string text, string caption = MainWindow.AppName,
         MessageBoxButton buttons = MessageBoxButton.OK, MessageBoxImage icon = MessageBoxImage.None,
         MessageBoxResult defaultResult = MessageBoxResult.None) =>
         Show(null, text, caption, buttons, icon, defaultResult);
 
-    /// <summary>Builds the window: optional icon, wrapped text and the buttons for <paramref name="buttons"/>.</summary>
+    /// <summary>Builds the window: optional icon, wrapped text and the buttons for <paramref name="buttons"/></summary>
     private AppMessageBox(Window? owner, string text, string caption, MessageBoxButton buttons,
         MessageBoxImage icon, MessageBoxResult defaultResult)
     {
@@ -67,7 +63,7 @@ internal sealed class AppMessageBox : Window
         Background = Res("WindowBrush", Color.FromRgb(0xF5, 0xF6, 0xFA));
         Foreground = Res("TextBrush", Color.FromRgb(0x1E, 0x1F, 0x2B));
 
-        // closing without a button (Esc / ×) returns the safe choice, like the system message box
+        // closing without a button (Esc / *) returns the safe choice, like the system message box
         _closeResult = buttons switch
         {
             MessageBoxButton.OKCancel or MessageBoxButton.YesNoCancel => MessageBoxResult.Cancel,
@@ -132,7 +128,7 @@ internal sealed class AppMessageBox : Window
         Loaded += (_, _) => defaultButton?.Focus();
     }
 
-    /// <summary>Esc closes with the safe choice; Ctrl+C copies the message (like the system message box).</summary>
+    /// <summary>Esc closes with the safe choice; Ctrl+C copies the message (like the system message box)</summary>
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape)
@@ -144,12 +140,12 @@ internal sealed class AppMessageBox : Window
         else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control)
         {
             try { Clipboard.SetText(Title + Environment.NewLine + Environment.NewLine + _text); }
-            catch (ExternalException) { /* another app holds the clipboard – ignore */ }
+            catch (ExternalException) { /* another app holds the clipboard */ }
             e.Handled = true;
         }
     }
 
-    /// <summary>Round coloured badge with a symbol for the icon type, or null for <see cref="MessageBoxImage.None"/>.</summary>
+    /// <summary>Round coloured badge with a symbol for the icon type, or null for <see cref="MessageBoxImage.None"/></summary>
     private static Border? IconBadge(MessageBoxImage icon)
     {
         (Color color, string symbol)? look = icon switch
@@ -181,7 +177,7 @@ internal sealed class AppMessageBox : Window
         };
     }
 
-    /// <summary>Plays the system sound that belongs to the icon type.</summary>
+    /// <summary>Plays the system sound that belongs to the icon type</summary>
     private static void PlaySound(MessageBoxImage icon)
     {
         switch (icon)
@@ -193,7 +189,7 @@ internal sealed class AppMessageBox : Window
         }
     }
 
-    /// <summary>An app brush by key, or the given colour when the resource is not available.</summary>
+    /// <summary>An app brush by key, or the given colour when the resource is not available</summary>
     private static Brush Res(string key, Color fallback) =>
         Application.Current?.TryFindResource(key) as Brush ?? new SolidColorBrush(fallback);
 }

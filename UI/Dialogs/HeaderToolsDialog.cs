@@ -6,10 +6,7 @@ using Microsoft.Win32;
 
 namespace Phrasia;
 
-/// <summary>
-/// VeraCrypt-style header tool for a locked vault: checks the vault header against a header backup (*.bak)
-/// without changing anything, or asks the main window to restore the header from that backup.
-/// </summary>
+/// <summary>VeraCrypt-style header tool for a locked vault: checks the vault header against a header backup (*.bak) without changing anything, or asks the main window to restore the header from that backup</summary>
 internal sealed class HeaderToolsDialog : Window
 {
     private readonly TextBox _file = new();
@@ -21,18 +18,18 @@ internal sealed class HeaderToolsDialog : Window
     private readonly Button _restore;
     private readonly Func<string, string, int, Task<string>> _runCheck;
 
-    /// <summary>True when the user chose "Restore header…" (the main window then performs the restore).</summary>
+    /// <summary>True when the user chose "Restore header…" (the main window then performs the restore)</summary>
     public bool RestoreRequested { get; private set; }
-    /// <summary>The selected header backup file.</summary>
+    /// <summary>The selected header backup file</summary>
     public string BackupPath => _file.Text.Trim();
-    /// <summary>The entered master password.</summary>
+    /// <summary>The entered master password</summary>
     public string Password => _password.Password;
-    /// <summary>The PIM as typed (blank = none).</summary>
+    /// <summary>The PIM as typed (blank = none)</summary>
     public string PimText => _pim.Text.Trim();
-    /// <summary>The entered PIM (0 = blank/none).</summary>
+    /// <summary>The entered PIM (0 = blank/none)</summary>
     public int Pim => int.TryParse(PimText, out var v) ? v : 0;
 
-    /// <summary>Builds the dialog, pre-filled with the password/PIM typed on the lock screen; <paramref name="runCheck"/> performs the read-only check and returns a report.</summary>
+    /// <summary>Builds the dialog, pre-filled with the password/PIM typed on the lock screen; <paramref name="runCheck"/> performs the read-only check and returns a report</summary>
     public HeaderToolsDialog(Window owner, string password, string pim, Func<string, string, int, Task<string>> runCheck)
     {
         _runCheck = runCheck;
@@ -113,7 +110,7 @@ internal sealed class HeaderToolsDialog : Window
         Loaded += (_, _) => { if (_password.Password.Length == 0) _password.Focus(); else _file.Focus(); };
     }
 
-    /// <summary>Small caption above an input.</summary>
+    /// <summary>Small caption above an input</summary>
     private static TextBlock Label(string text) => new()
     {
         Text = text,
@@ -122,7 +119,7 @@ internal sealed class HeaderToolsDialog : Window
         Margin = new Thickness(0, 12, 0, 4)
     };
 
-    /// <summary>Lets the user pick the header backup file.</summary>
+    /// <summary>Lets the user pick the header backup file</summary>
     private void Browse()
     {
         var dlg = new OpenFileDialog
@@ -133,7 +130,7 @@ internal sealed class HeaderToolsDialog : Window
         if (dlg.ShowDialog(this) == true) _file.Text = dlg.FileName;
     }
 
-    /// <summary>Validates the inputs and shows the problem in the result box.</summary>
+    /// <summary>Validates the inputs and shows the problem in the result box</summary>
     private bool Validate()
     {
         string? error = null;
@@ -146,7 +143,7 @@ internal sealed class HeaderToolsDialog : Window
         return false;
     }
 
-    /// <summary>Runs the read-only check and shows its report.</summary>
+    /// <summary>Runs the read-only check and shows its report</summary>
     private async Task CheckAsync()
     {
         if (!Validate()) return;
@@ -162,7 +159,7 @@ internal sealed class HeaderToolsDialog : Window
         }
     }
 
-    /// <summary>Shows a message or report in the result box.</summary>
+    /// <summary>Shows a message or report in the result box</summary>
     private void ShowResult(string text, bool isError)
     {
         _result.Text = text;

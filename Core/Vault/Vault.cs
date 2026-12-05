@@ -8,109 +8,58 @@ using System.Text.Json.Serialization;
 using Microsoft.Win32;
 
 namespace Phrasia;
-/// <summary>
-/// Encrypted password vault.
-///
-/// Current format v7: Argon2id tuned to the computer + mandatory PIM + device binding + a two-cipher cascade.
-///  - on create (or via "Tune to this PC") Argon2id is benchmarked and given as much memory as RAM allows
-///    (64 MiB – 1 GiB), lanes by core count, and enough passes to hit the chosen unlock time (~1 s default,
-///    up to 10 s, or "Maximum"); never below 64 MiB / 3 passes / 4 lanes (= v4, RFC 9106).
-///  - PIM (1–100): a secret number chosen by the user that is NOT stored. Effective Argon2id passes =
-///    stored (calibrated) × PIM, so without the correct PIM the key is not derived even with a known
-///    password and parameters. Higher PIM = slower unlock and costlier guessing.
-///  - device binding (v7): a per-machine/account secret (DPAPI + HWID) is mixed into the key, so the vault
-///    opens only on this computer; moving it elsewhere requires the exported device key.
-///  - file: [salt 32][params 8 – masked][nonce(s)][ciphertext][tag 16]; the params (without the PIM) are
-///    masked (XOR with SHA-256 of the salt) and part of the AAD – tampering is detected. Their range is
-///    checked (max 1 GiB, 20 passes) so a modified file cannot exhaust the app.
-///  - key: Argon2id → 512 bits → HKDF-SHA256 → AES-256-GCM (+ ChaCha20-Poly1305 in v7), key in pinned memory.
-///
-/// Older formats are upgraded automatically on unlock (without a PIM → v5; with a PIM → v7):
-///  v6 = Argon2id + PIM, v5 = Argon2id without PIM, v4 = Argon2id 64 MiB/3/4 (fixed), v3 = PBKDF2-HMAC-SHA512
-///  + HKDF, v2 = PBKDF2-HMAC-SHA256, v1 = JSON. If Argon2 fails its self-test, new vaults stay on v3.
-/// </summary>
+/// <summary>Encrypted password vault</summary>
 public sealed class Vault : IDisposable
 {
-    // ----- v6 – Argon2id with calibrated parameters + mandatory PIM -----
-    // PIM (Personal Iteration Multiplier): a secret number chosen by the user that is NOT stored in the file.
-    // Argon2id passes = stored (calibrated) count × PIM, so without the correct PIM the key is not derived
-    // even if the attacker knows the password and all parameters from the file. Higher PIM = slower unlock
-    // and costlier guessing for an attacker. The PIM is never written to the log.
     private static readonly byte[] AadV6 = "Phrasia-vault-v6"u8.ToArray();
     private static readonly byte[] HkdfInfoV6 = "Phrasia vault v6 | Argon2id (calibrated) + PIM | AES-256-GCM encryption key"u8.ToArray();
     public const int MinPim = 1;
     public const int MaxPim = 100;
-
-    // ----- v7 (current) – layered: Argon2id + PIM + optional device binding + a cipher cascade -----
-    // Layers protecting the master password:
-    //  1) Argon2id (memory-hard), passes = calibrated × PIM
-    //  2) PIM – a secret multiplier (not stored)
-    //  3) optional device secret (DPAPI + HWID) – vault bound to this PC/account
-    //  4) HKDF splits the key into two independent subkeys
-    //  5) a cascade of two ciphers: AES-256-GCM (inner) + ChaCha20-Poly1305 (outer)
     private static readonly byte[] AadV7 = "Phrasia-vault-v7"u8.ToArray();
     private static readonly byte[] HkdfInfoV7Device = "Phrasia vault v7 | device binding"u8.ToArray();
     private static readonly byte[] HkdfInfoV7Keys = "Phrasia vault v7 | AES-256-GCM + ChaCha20-Poly1305 cascade keys"u8.ToArray();
     private const byte FlagDeviceBound = 0x01;
     private const byte KnownFlags = FlagDeviceBound;
-
-    // ----- v6 – Argon2id + PIM (single cipher) -----
-    // ----- v5 – Argon2id with calibrated parameters (no PIM) -----
     private static readonly byte[] AadV5 = "Phrasia-vault-v5"u8.ToArray();
     private static readonly byte[] HkdfInfoV5 = "Phrasia vault v5 | Argon2id (calibrated) | AES-256-GCM encryption key"u8.ToArray();
     private static readonly byte[] ParamsMaskLabel = "Phrasia vault v5 | parameter mask"u8.ToArray();
     private static readonly byte[] AadHeaderBackupV4 = "Phrasia-header-backup-v4"u8.ToArray();
     private const int ParamsBlockSize = 8;
-
-    // ----- v4 – Argon2id with fixed parameters (= Argon2Params.Floor) -----
     public const int Argon2MemoryKiB = 64 * 1024;
     public const int Argon2Passes = 3;
     public const int Argon2Lanes = 4;
     private static readonly byte[] AadV4 = "Phrasia-vault-v4"u8.ToArray();
     private static readonly byte[] HkdfInfoV4 = "Phrasia vault v4 | Argon2id | AES-256-GCM encryption key"u8.ToArray();
     private static readonly byte[] AadHeaderBackupV3 = "Phrasia-header-backup-v3"u8.ToArray();
-
-    // ----- v3 – PBKDF2-HMAC-SHA512 -----
     public const int Pbkdf2Iterations = 1_000_000;
     private static readonly byte[] AadV3 = "Phrasia-vault-v3"u8.ToArray();
     private static readonly byte[] HkdfInfoV3 = "Phrasia vault v3 | AES-256-GCM encryption key"u8.ToArray();
     private static readonly byte[] AadHeaderBackupV2 = "Phrasia-header-backup-v2"u8.ToArray();
-
-    // ----- older formats (read-only) -----
     private const int V2Iterations = 2_000_000;                                          // PBKDF2-HMAC-SHA256
     private static readonly byte[] AadV1 = "PassphraseGen-vault-v1"u8.ToArray();         // JSON format
     private static readonly byte[] AadV2 = "PassphraseGen-vault-v2"u8.ToArray();         // binary v2
     private static readonly byte[] AadHeaderBackupV1 = "PassphraseGen-header-backup-v1"u8.ToArray();
-
     public const int SaltSize = 32;
     private const int KeySize = 32, NonceSize = 12, TagSize = 16;
     private const int PaddingBlock = 4096;
-
     private const int HeaderPlainSize = 256;
-    /// <summary>A legacy header backup (v1–v4, read-only for v5/v6/v7 vaults) has a fixed size: [backup salt 32][nonce 12][ciphertext 256][tag 16].</summary>
+    /// <summary>A legacy header backup (v1–v4, read-only for v5/v6/v7 vaults) has a fixed size: [backup salt 32][nonce 12][ciphertext 256][tag 16]</summary>
     public const int HeaderBackupSize = SaltSize + NonceSize + HeaderPlainSize + TagSize;
-
-    // ----- header backup v5 (for v5/v6/v7 vaults) -----
-    // Encrypted with the vault's own Argon2id parameters × PIM, so guessing the master password from a stolen
-    // backup costs as much as from the vault itself. (The older backups used fixed 64 MiB / 3 passes and no PIM –
-    // a cheaper target than the vault.) The parameters are stored masked next to the salt, like in the vault.
-    /// <summary>Size of a v5 header backup: [backup salt 32][params 8 – masked][nonce 12][ciphertext 256][tag 16].</summary>
     public const int HeaderBackupSizeV5 = SaltSize + ParamsBlockSize + NonceSize + HeaderPlainSize + TagSize;
     private static readonly byte[] AadHeaderBackupV5 = "Phrasia-header-backup-v5"u8.ToArray();
     private static readonly byte[] HkdfInfoHeaderBackupV5 = "Phrasia header backup v5 | Argon2id (vault parameters) x PIM"u8.ToArray();
     private static readonly byte[] BackupParamsMaskLabel = "Phrasia header backup v5 | parameter mask"u8.ToArray();
 
-    /// <summary>On-disk vault format versions (higher = newer/stronger).</summary>
+    /// <summary>On-disk vault format versions (higher = newer/stronger)</summary>
     internal enum Format : byte { V2 = 2, V3 = 3, V4 = 4, V5 = 5, V6 = 6, V7 = 7 }
 
-    /// <summary>Format for new vaults: v7 (Argon2id + PIM + device binding + cascade) whenever Argon2 is available – ChaCha20-Poly1305 falls back to a managed implementation where the OS lacks it (Windows 10); otherwise v3.</summary>
-    internal static Format CurrentFormat =>
-        !Argon2Kdf.IsAvailable ? Format.V3 : Format.V7;
+    /// <summary>Format for new vaults: v7 whenever Argon2 is available – ChaCha20-Poly1305 falls back to a managed implementation where the OS lacks it (Windows 10); otherwise v3</summary>
+    internal static Format CurrentFormat => !Argon2Kdf.IsAvailable ? Format.V3 : Format.V7;
 
-    /// <summary>Target format when upgrading older vaults opened without a PIM (v5 without PIM, otherwise v3).</summary>
+    /// <summary>Target format when upgrading older vaults opened without a PIM (v5 without PIM, otherwise v3)</summary>
     internal static Format UpgradelessFormat => Argon2Kdf.IsAvailable ? Format.V5 : Format.V3;
 
-    /// <summary>Human-readable description of the key derivation used for new vaults.</summary>
+    /// <summary>Human-readable description of the key derivation used for new vaults</summary>
     public static string KdfDescription => CurrentFormat switch
     {
         Format.V7 => "Argon2id tuned to this PC + mandatory PIM + device binding + AES-256-GCM / ChaCha20-Poly1305 cascade",
@@ -118,7 +67,7 @@ public sealed class Vault : IDisposable
         _ => "PBKDF2-HMAC-SHA512 (1,000,000 iterations) + HKDF-SHA256"
     };
 
-    /// <summary>Default vault file path under %APPDATA%\PassphraseGen.</summary>
+    /// <summary>Default vault file path under %APPDATA%\PassphraseGen</summary>
     public static string DefaultPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "PassphraseGen", "vault.pgv");
@@ -133,26 +82,32 @@ public sealed class Vault : IDisposable
     private bool _disposed;
 
     public string FilePath { get; }
-    /// <summary>The numeric on-disk format version of this vault.</summary>
+    /// <summary>The numeric on-disk format version of this vault</summary>
     public int FormatVersion => (int)_format;
     public bool WasUpgraded { get; private init; }
     public List<VaultEntry> Entries { get; }
 
-    /// <summary>True for formats that use a PIM (v6/v7).</summary>
+    /// <summary>True for formats that use a PIM (v6/v7)</summary>
     private static bool FormatUsesPim(Format f) => f is Format.V6 or Format.V7;
-    /// <summary>True for formats that store Argon2 parameters in the header (v5/v6/v7).</summary>
+    /// <summary>True for formats that store Argon2 parameters in the header (v5/v6/v7)</summary>
     private static bool FormatHasParams(Format f) => f is Format.V5 or Format.V6 or Format.V7;
-    /// <summary>True for the two-cipher cascade format (v7).</summary>
+    /// <summary>True for the two-cipher cascade format (v7)</summary>
     private static bool FormatIsCascade(Format f) => f == Format.V7;
 
-    /// <summary>Whether this vault uses a PIM (v6/v7).</summary>
+    /// <summary>Whether this vault uses a PIM (v6/v7)</summary>
     public bool UsesPim => FormatUsesPim(_format);
-    /// <summary>Whether this vault is bound to this computer/account (v7).</summary>
+
+    /// <summary>The PIM multiplier of the open vault (1 for PIM-less formats) – used to estimate the cost per guess</summary>
+    internal int PimMultiplier => FormatUsesPim(_format) && _pim > 0 ? _pim : 1;
+
+    /// <summary>True if <paramref name="pim"/> is the PIM of the open vault (always true for PIM-less formats)</summary>
+    internal bool PimMatches(int pim) => !FormatUsesPim(_format) || pim == _pim;
+    /// <summary>Whether this vault is bound to this computer/account (v7)</summary>
     public bool IsDeviceBound => _format == Format.V7 && _deviceBound;
-    /// <summary>Whether this vault supports device binding (v7).</summary>
+    /// <summary>Whether this vault supports device binding (v7)</summary>
     public bool SupportsDeviceBinding => _format == Format.V7;
 
-    /// <summary>Description of this vaults key derivation (for status/log). The PIM is deliberately omitted.</summary>
+    /// <summary>Description of this vaults key derivation (for status/log)</summary>
     public string KdfInfo => _format switch
     {
         Format.V7 => _params!.ToString() + " × PIM" + (_deviceBound ? " + device-bound" : "") + " + AES-GCM/ChaCha20 cascade",
@@ -163,7 +118,7 @@ public sealed class Vault : IDisposable
         _ => "PBKDF2-HMAC-SHA256, 2,000,000 iterations"
     };
 
-    /// <summary>The Argon2 parameters of this vault (null for non-Argon2 formats).</summary>
+    /// <summary>The Argon2 parameters of this vault (null for non-Argon2 formats)</summary>
     public Argon2Params? Argon2Parameters => _format switch
     {
         Format.V7 or Format.V6 or Format.V5 => _params,
@@ -171,7 +126,7 @@ public sealed class Vault : IDisposable
         _ => null
     };
 
-    /// <summary>Private constructor: wraps the derived key in a <see cref="ProtectedKey"/> and stores the vault state.</summary>
+    /// <summary>Private constructor: wraps the derived key in a <see cref="ProtectedKey"/> and stores the vault state</summary>
     private Vault(string path, byte[] key, byte[] salt, Format format, Argon2Params? p, int pim, bool deviceBound, List<VaultEntry> entries)
     {
         FilePath = path;
@@ -184,11 +139,11 @@ public sealed class Vault : IDisposable
         Entries = entries;
     }
 
-    /// <summary>Parameters for a new key in the given format (v5/v6/v7: calibrated for this computer).</summary>
+    /// <summary>Parameters for a new key in the given format (v5/v6/v7: calibrated for this computer)</summary>
     private static Argon2Params? NewParams(Format f) =>
         FormatHasParams(f) ? Argon2Calibrator.Calibrate().Params : null;
 
-    /// <summary>Throws if a PIM-using format is given a PIM outside 1–100.</summary>
+    /// <summary>Throws if a PIM-using format is given a PIM outside 1–100</summary>
     private static void ValidatePim(Format format, int pim)
     {
         if (FormatUsesPim(format) && (pim < MinPim || pim > MaxPim))
@@ -196,7 +151,7 @@ public sealed class Vault : IDisposable
                 $"PIM must be between {MinPim} and {MaxPim}.");
     }
 
-    /// <summary>The device secret for a bound v7 vault; otherwise null. Throws if binding is unavailable.</summary>
+    /// <summary>The device secret for a bound v7 vault; otherwise null</summary>
     private static byte[]? DeviceSecretFor(Format format, bool deviceBound)
     {
         if (format != Format.V7 || !deviceBound) return null;
@@ -204,7 +159,7 @@ public sealed class Vault : IDisposable
             ?? throw new InvalidOperationException("This vault is bound to a computer, but device binding is not available here.");
     }
 
-    /// <summary>Creates a new vault. For v7 the <paramref name="pim"/> is mandatory (1–100) and the vault is ALWAYS bound to this computer/account (DeviceKeyStore) – it will not open elsewhere. Moving to another PC requires exporting/importing the device key.</summary>
+    /// <summary>Creates a new vault</summary>
     public static Vault Create(string path, string masterPassword, int pim)
     {
         if (File.Exists(path)) throw new InvalidOperationException("The vault already exists.");
@@ -221,12 +176,10 @@ public sealed class Vault : IDisposable
         return vault;
     }
 
-    /// <summary>Opens a vault. v6/v7 vaults need the correct <paramref name="pim"/>; for older (PIM-less) vaults it is ignored. If a PIM is given for a PIM-less vault, the upgrade sets that PIM.</summary>
+    /// <summary>Opens a vault. v6/v7 vaults need the correct <paramref name="pim"/>; for older (PIM-less) vaults it is ignored</summary>
     public static Vault Open(string path, string masterPassword, int pim = 0)
     {
         var bytes = File.ReadAllBytes(path);
-
-        // legacy JSON format (v1) → open and re-encrypt into the current format
         if (bytes.Length > 0 && bytes[0] == (byte)'{')
         {
             try { return OpenLegacyJson(path, bytes, masterPassword, pim); }
@@ -236,7 +189,7 @@ public sealed class Vault : IDisposable
         return OpenBinaryAny(path, bytes, masterPassword, pim, allowUpgrade: true);
     }
 
-    /// <summary>Tries v7/v6 (when a PIM is given), v5, v4, v3, v2, and upgrades an older format to the current one.</summary>
+    /// <summary>Tries v7/v6 (when a PIM is given), v5, v4, v3, v2, and upgrades an older format to the current one</summary>
     private static Vault OpenBinaryAny(string path, byte[] bytes, string masterPassword, int pim, bool allowUpgrade)
     {
         var order = new List<Format>();
@@ -245,8 +198,8 @@ public sealed class Vault : IDisposable
         order.Add(Format.V3);
         order.Add(Format.V2);
 
-        // Argon2 is expensive; several formats can share the same parameters (both v7 and v6 = calibrated × PIM),
-        // so the Argon2 output is cached by parameters – on a wrong password it is not recomputed needlessly.
+        // Argon2 is expensive; several formats can share the same parameters (both v7 and v6 = calibrated * PIM), so
+        // the Argon2 output is cached by parameters – on a wrong password it is not recomputed needlessly
         byte[]? saltForIkm = bytes.Length >= SaltSize ? bytes[..SaltSize] : null;
         var ikmCache = new Dictionary<(int, int, int), byte[]>();
         Func<Argon2Params, byte[]>? ikm = saltForIkm is null ? null : ap =>
@@ -271,7 +224,7 @@ public sealed class Vault : IDisposable
                 bool bound = format == Format.V7 && (flags & FlagDeviceBound) != 0;
                 byte[]? device;
                 try { device = DeviceSecretFor(format, bound); }
-                catch (InvalidOperationException) { continue; } // bound to another PC – will not open here
+                catch (InvalidOperationException) { continue; } // bound to another PC
 
                 Vault opened;
                 try { opened = OpenBinary(path, bytes, masterPassword, format, p, FormatUsesPim(format) ? pim : 0, flags, device, ikm); }
@@ -299,7 +252,7 @@ public sealed class Vault : IDisposable
         }
     }
 
-    /// <summary>Re-encrypts the given entries into a new vault of the target format (binds to this PC for v7) and marks it upgraded.</summary>
+    /// <summary>Re-encrypts the given entries into a new vault of the target format (binds to this PC for v7) and marks it upgraded</summary>
     private static Vault Upgrade(string path, string masterPassword, List<VaultEntry> entries, Format format, int pim)
     {
         ValidatePim(format, pim);
@@ -316,10 +269,10 @@ public sealed class Vault : IDisposable
         return upgraded;
     }
 
-    /// <summary>Length of the header prefix (salt, plus the params block for v5/v6/v7) before the nonce(s).</summary>
+    /// <summary>Length of the header prefix (salt, plus the params block for v5/v6/v7) before the nonce(s)</summary>
     private static int HeaderLength(Format f) => FormatHasParams(f) ? SaltSize + ParamsBlockSize : SaltSize;
 
-    /// <summary>Decrypts a binary vault of a specific format (single cipher or cascade) and returns the opened vault.</summary>
+    /// <summary>Decrypts a binary vault of a specific format (single cipher or cascade) and returns the opened vault</summary>
     private static Vault OpenBinary(string path, byte[] bytes, string masterPassword, Format format, Argon2Params? p, int pim, byte flags, byte[]? device,
         Func<Argon2Params, byte[]>? ikm = null)
     {
@@ -356,7 +309,7 @@ public sealed class Vault : IDisposable
         }
     }
 
-    /// <summary>Opens a v1 JSON vault (PBKDF2-SHA256) and upgrades it to the current format.</summary>
+    /// <summary>Opens a v1 JSON vault (PBKDF2-SHA256) and upgrades it to the current format</summary>
     private static Vault OpenLegacyJson(string path, byte[] bytes, string masterPassword, int pim)
     {
         var env = JsonSerializer.Deserialize<Envelope>(bytes)
@@ -383,10 +336,8 @@ public sealed class Vault : IDisposable
         }
     }
 
-    // ---------------- v5/v6/v7 header parameters ----------------
-
-    // block[7] = flags (bit0 = device-bound); remaining bits reserved (0).
-    /// <summary>Encodes the Argon2 params + flags into the 8-byte header block (block[7] holds the flags).</summary>
+    // v5/v6/v7 header parameters
+    /// <summary>Encodes the Argon2 params + flags into the 8-byte header block (block[7] holds the flags)</summary>
     private static byte[] RawParams(Argon2Params p, byte flags)
     {
         var block = new byte[ParamsBlockSize];
@@ -397,7 +348,7 @@ public sealed class Vault : IDisposable
         return block;
     }
 
-    /// <summary>Mask derived from the salt – the parameters look like random bytes in the file.</summary>
+    /// <summary>Mask derived from the salt – the parameters look like random bytes in the file</summary>
     private static byte[] ParamsMask(ReadOnlySpan<byte> salt, byte[]? label = null)
     {
         label ??= ParamsMaskLabel;
@@ -407,7 +358,7 @@ public sealed class Vault : IDisposable
         return SHA256.HashData(input)[..ParamsBlockSize];
     }
 
-    /// <summary>Returns the params block XOR-masked with a salt-derived mask (so it looks random in the file).</summary>
+    /// <summary>Returns the params block XOR-masked with a salt-derived mask (so it looks random in the file)</summary>
     private static byte[] MaskedParams(ReadOnlySpan<byte> salt, Argon2Params p, byte flags, byte[]? label = null)
     {
         var block = RawParams(p, flags);
@@ -416,7 +367,7 @@ public sealed class Vault : IDisposable
         return block;
     }
 
-    /// <summary>Reads v5/v6/v7 parameters + flags and validates their range (otherwise it is not such a file).</summary>
+    /// <summary>Reads v5/v6/v7 parameters + flags and validates their range (otherwise it is not such a file)</summary>
     private static bool TryReadParams(byte[] bytes, out Argon2Params? p, out byte flags)
     {
         p = null; flags = 0;
@@ -435,7 +386,7 @@ public sealed class Vault : IDisposable
         return true;
     }
 
-    /// <summary>AAD: format version + parameters + flags (tampering is detected). The PIM and device secret are not in the AAD.</summary>
+    /// <summary>AAD: format version + parameters + flags (tampering is detected)</summary>
     private static byte[] VaultAad(Format f, Argon2Params? p, byte flags) => f switch
     {
         Format.V7 => AadV7.Concat(RawParams(p!, flags)).ToArray(),
@@ -446,9 +397,9 @@ public sealed class Vault : IDisposable
         _ => AadV2
     };
 
-    // ---------------- cipher cascade (v7): AES-256-GCM (inner) + ChaCha20-Poly1305 (outer) ----------------
+    // Cipher cascade (v7): AES-256-GCM (inner) + ChaCha20-Poly1305 (outer)
 
-    /// <summary>v7 encryption: AES-256-GCM (inner) then ChaCha20-Poly1305 (outer); returns [nonceAes][nonceChaCha][ct][tag].</summary>
+    /// <summary>v7 encryption: AES-256-GCM (inner) then ChaCha20-Poly1305 (outer); returns [nonceAes][nonceChaCha][ct][tag]</summary>
     private static byte[] EncryptCascade(byte[] key64, byte[] plain, byte[] aad)
     {
         var kAes = key64[..KeySize];
@@ -486,7 +437,7 @@ public sealed class Vault : IDisposable
         }
     }
 
-    /// <summary>v7 decryption: reverses the ChaCha20-Poly1305 then AES-256-GCM cascade; throws WrongPassword on failure.</summary>
+    /// <summary>v7 decryption: reverses the ChaCha20-Poly1305 then AES-256-GCM cascade; throws WrongPassword on failure</summary>
     private static byte[] DecryptCascade(byte[] key64, byte[] bytes, int header, byte[] aad)
     {
         if (bytes.Length < header + NonceSize + NonceSize + TagSize + 4)
@@ -522,7 +473,7 @@ public sealed class Vault : IDisposable
         }
     }
 
-    /// <summary>Single-cipher AES-256-GCM decryption; throws WrongPassword (and zeroes the key) on failure.</summary>
+    /// <summary>Single-cipher AES-256-GCM decryption; throws WrongPassword (and zeroes the key) on failure</summary>
     private static byte[] Decrypt(byte[] key, byte[] nonce, byte[] cipher, byte[] tag, byte[] aad)
     {
         var plain = new byte[cipher.Length];
@@ -540,13 +491,13 @@ public sealed class Vault : IDisposable
         }
     }
 
-    /// <summary>Serializes, pads and encrypts the entries (single cipher or v7 cascade) and atomically writes the vault file. Safe against a concurrent lock (Dispose) or re-key.</summary>
+    /// <summary>Serializes, pads and encrypts the entries (single cipher or v7 cascade) and atomically writes the vault file</summary>
     public void Save()
     {
         lock (_gate) SaveCore();
     }
 
-    /// <summary>Save implementation; the caller must hold <see cref="_gate"/>.</summary>
+    /// <summary>Save implementation; the caller must hold <see cref="_gate"/></summary>
     private void SaveCore()
     {
         ThrowIfLocked();
@@ -597,14 +548,14 @@ public sealed class Vault : IDisposable
         if (FormatHasParams(_format)) MaskedParams(_salt, _params!, flags).CopyTo(output, SaltSize);
         body.CopyTo(output, header);
 
-        // atomic, durable write: a flushed temp file first, then a write-through replace – neither a crash
-        // nor a power cut leaves an empty or half-written vault
+        // atomic, durable write: a flushed temp file first, then a write-through replace – neither a crash nor a
+        // power cut leaves an empty or half-written vault
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
         DurableFile.ReplaceAtomically(FilePath, output);
         WriteChecksum(FilePath, output);
     }
 
-    /// <summary>Verifies the password belongs to this (unlocked) vault – constant-time comparison. Throws <see cref="ObjectDisposedException"/> if the vault is (or gets) locked meanwhile.</summary>
+    /// <summary>Verifies the password belongs to this (unlocked) vault – constant-time comparison</summary>
     public bool VerifyPassword(string masterPassword)
     {
         // snapshot the state under the lock; the slow key derivation then runs without holding it
@@ -625,11 +576,11 @@ public sealed class Vault : IDisposable
         finally { CryptographicOperations.ZeroMemory(k); }
     }
 
-    /// <summary>Changes the master password: verifies the current one, generates a new salt and key, and re-encrypts. Format, PIM and binding are kept. On a save error the previous state is restored.</summary>
+    /// <summary>Changes the master password: verifies the current one, generates a new salt and key, and re-encrypts</summary>
     public void ChangeMasterPassword(string currentPassword, string newPassword) =>
         ReKey(currentPassword, newPassword, _format, _params, _pim, _deviceBound);
 
-    /// <summary>Re-encrypts the vault with Argon2 parameters re-tuned to this computer (password, PIM and binding are kept). <paramref name="targetMs"/> = unlock time (1–10 s), or <paramref name="maximum"/> = hardest settings this computer can bear (ignores the target time). Returns the calibration result.</summary>
+    /// <summary>Re-encrypts the vault with Argon2 parameters re-tuned to this computer (password, PIM and binding are kept)</summary>
     public CalibrationResult TuneToThisComputer(string masterPassword, double targetMs = Argon2Calibrator.DefaultTargetMs, bool maximum = false)
     {
         if (!FormatHasParams(_format)) throw new InvalidOperationException("Argon2id is not available for this vault.");
@@ -639,7 +590,7 @@ public sealed class Vault : IDisposable
         return result;
     }
 
-    /// <summary>Enables/disables binding the vault to this computer/account (v7 only). Requires the master password.</summary>
+    /// <summary>Enables/disables binding the vault to this computer/account (v7 only) - requires the master password</summary>
     public void SetDeviceBinding(string masterPassword, bool bind)
     {
         if (_format != Format.V7) throw new InvalidOperationException("Device binding needs a v7 vault.");
@@ -648,9 +599,7 @@ public sealed class Vault : IDisposable
         ReKey(masterPassword, masterPassword, Format.V7, _params, _pim, bind);
     }
 
-    /// <summary>Exports the device key of this device-bound vault for migration/recovery. First verifies that
-    /// <paramref name="masterPassword"/> is this vault's password (a typo would otherwise produce an export nobody
-    /// can open), then protects the export with the vault's Argon2id parameters × PIM.</summary>
+    /// <summary>Exports the device key of this device-bound vault for migration/recovery</summary>
     public void ExportDeviceKey(string path, string masterPassword)
     {
         if (!VerifyPassword(masterPassword)) throw new WrongPasswordException();
@@ -666,14 +615,14 @@ public sealed class Vault : IDisposable
         DeviceKeyStore.ExportRecovery(path, masterPassword, p, pim);
     }
 
-    /// <summary>Sets the calibration target and runs a fresh calibration.</summary>
+    /// <summary>Sets the calibration target and runs a fresh calibration</summary>
     private static CalibrationResult CalibrateForTarget(double targetMs)
     {
         Argon2Calibrator.TargetMs = targetMs;
         return Argon2Calibrator.Calibrate(force: true);
     }
 
-    /// <summary>Verifies the current password and re-encrypts with a new salt/key/format/PIM/binding, reverting on a save error.</summary>
+    /// <summary>Verifies the current password and re-encrypts with a new salt/key/format/PIM/binding, reverting on a save error</summary>
     private void ReKey(string currentPassword, string newPassword, Format newFormat, Argon2Params? newParams, int newPim, bool newDeviceBound)
     {
         if (!VerifyPassword(currentPassword)) throw new WrongPasswordException();
@@ -692,7 +641,7 @@ public sealed class Vault : IDisposable
             if (_disposed)
             {
                 newKey.Dispose();
-                throw LockedError(); // the vault was locked meanwhile – nothing was changed
+                throw LockedError(); // the vault was locked meanwhile
             }
             var oldKey = _key;
             var (oldSalt, oldFormat, oldParams, oldPim, oldBound) = (_salt, _format, _params, _pim, _deviceBound);
@@ -713,7 +662,15 @@ public sealed class Vault : IDisposable
         }
     }
 
-    /// <summary>Changes the vault PIM (requires the password; the current PIM is implied by the unlocked state). Re-encrypts with the new PIM. Works on v6/v7 vaults.</summary>
+    /// <summary>Changes the master password and/or the PIM in one re-encryption (fresh salt; Argon2id settings and device binding are kept)</summary>
+    public void ChangeMasterPasswordAndPim(string currentPassword, string newPassword, int newPim)
+    {
+        if (!FormatUsesPim(_format)) { ChangeMasterPassword(currentPassword, newPassword); return; }
+        ValidatePim(_format, newPim);
+        ReKey(currentPassword, newPassword, _format, _params, newPim, _deviceBound);
+    }
+
+    /// <summary>Changes the vault PIM (requires the password; the current PIM is implied by the unlocked state)</summary>
     public void ChangePim(string masterPassword, int newPim)
     {
         if (!FormatUsesPim(_format)) throw new InvalidOperationException("This vault does not use a PIM.");
@@ -721,9 +678,9 @@ public sealed class Vault : IDisposable
         ReKey(masterPassword, masterPassword, _format, _params, newPim, _deviceBound);
     }
 
-    // ---------------- header backup ----------------
+    // Header backup
 
-    /// <summary>Writes an encrypted header backup (format, parameters, salt). Protected by the master password with its own salt; externally it looks like random bytes. For v5/v6/v7 vaults (backup v5, 324 B) the key is derived with the vault's own Argon2id parameters × PIM – as costly to attack as the vault itself; v3/v4 vaults keep the legacy 316 B backup.</summary>
+    /// <summary>Writes an encrypted header backup (format, parameters, salt)</summary>
     public void ExportHeaderBackup(string backupPath, string masterPassword)
     {
         if (!VerifyPassword(masterPassword)) throw new WrongPasswordException();
@@ -759,8 +716,8 @@ public sealed class Vault : IDisposable
         int prefix; // bytes before the nonce
         if (FormatHasParams(format))
         {
-            // v5 backup: the vault's own Argon2id parameters × PIM (no device binding – the backup must still
-            // open after moving to another PC); the parameters are stored masked and authenticated in the AAD
+            // v5 backup: the vault's own Argon2id parameters * PIM (no device binding – the backup must still open
+            // after moving to another PC); the parameters are stored masked and authenticated in the AAD
             output = new byte[HeaderBackupSizeV5];
             prefix = SaltSize + ParamsBlockSize;
             MaskedParams(backupSalt, p!, 0, BackupParamsMaskLabel).CopyTo(output, SaltSize);
@@ -792,14 +749,14 @@ public sealed class Vault : IDisposable
         DurableFile.WriteAllBytes(backupPath, output);
     }
 
-    /// <summary>Key of a v5 header backup: Argon2id with the vault's parameters, passes × PIM (a vault without a PIM counts as PIM 1).</summary>
+    /// <summary>Key of a v5 header backup: Argon2id with the vault's parameters, passes * PIM (a vault without a PIM counts as PIM 1)</summary>
     private static byte[] DeriveHeaderBackupKeyV5(string password, byte[] backupSalt, Argon2Params p, int pim) =>
         DeriveKeyArgon2(password, backupSalt, EffectivePimParams(p, Math.Max(pim, MinPim)), HkdfInfoHeaderBackupV5, KeySize);
 
-    /// <summary>AAD of a v5 header backup: label + the (unmasked) parameters.</summary>
+    /// <summary>AAD of a v5 header backup: label + the (unmasked) parameters</summary>
     private static byte[] HeaderBackupAadV5(Argon2Params p) => AadHeaderBackupV5.Concat(RawParams(p, 0)).ToArray();
 
-    /// <summary>The primary KDF parameter stored in a header backup (memory for Argon2, iterations for PBKDF2).</summary>
+    /// <summary>The primary KDF parameter stored in a header backup (memory for Argon2, iterations for PBKDF2)</summary>
     private static int FormatParameter(Format f, Argon2Params? p) => f switch
     {
         Format.V7 or Format.V6 or Format.V5 => p!.MemoryKiB,
@@ -808,7 +765,7 @@ public sealed class Vault : IDisposable
         _ => V2Iterations
     };
 
-    /// <summary>AAD selector for a header backup of the given format.</summary>
+    /// <summary>AAD selector for a header backup of the given format</summary>
     private static byte[] HeaderBackupAad(Format f) => f switch
     {
         Format.V7 or Format.V6 or Format.V5 => AadHeaderBackupV4,
@@ -817,14 +774,14 @@ public sealed class Vault : IDisposable
         _ => AadHeaderBackupV1
     };
 
-    /// <summary>Decrypted contents of a header backup: format, key-derivation parameters, flags and salt.</summary>
+    /// <summary>Decrypted contents of a header backup: format, key-derivation parameters, flags and salt</summary>
     private sealed record HeaderBackupInfo(Format HeaderFormat, Argon2Params? Params, byte Flags, byte[] Salt)
     {
-        /// <summary>True for a v7 backup of a device-bound vault.</summary>
+        /// <summary>True for a v7 backup of a device-bound vault</summary>
         public bool DeviceBound => HeaderFormat == Format.V7 && (Flags & FlagDeviceBound) != 0;
     }
 
-    /// <summary>Decrypts a header backup with the master password (and, for a v5 backup, the PIM), trying every supported backup format. Throws <see cref="WrongPasswordException"/> (wrong password/PIM or not a header backup) or <see cref="InvalidDataException"/>.</summary>
+    /// <summary>Decrypts a header backup with the master password (and, for a v5 backup, the PIM), trying every supported backup format</summary>
     private static HeaderBackupInfo ReadHeaderBackup(string backupPath, string masterPassword, int pim)
     {
         var backup = File.ReadAllBytes(backupPath);
@@ -861,7 +818,7 @@ public sealed class Vault : IDisposable
         }
     }
 
-    /// <summary>Decrypts a v5 header backup (vault parameters × PIM). Throws WrongPassword on a wrong password/PIM.</summary>
+    /// <summary>Decrypts a v5 header backup (vault parameters * PIM)</summary>
     private static byte[] DecryptHeaderBackupV5(byte[] backup, string masterPassword, int pim)
     {
         if (!Argon2Kdf.IsAvailable) throw new InvalidDataException("This header backup needs Argon2id, which is not available here.");
@@ -884,7 +841,7 @@ public sealed class Vault : IDisposable
         finally { SecureMemory.Wipe(key); }
     }
 
-    /// <summary>Decrypts a legacy (316 B) header backup, trying each old backup KDF/AAD.</summary>
+    /// <summary>Decrypts a legacy (316 B) header backup, trying each old backup KDF/AAD</summary>
     private static byte[] DecryptLegacyHeaderBackup(byte[] backup, string masterPassword)
     {
         var backupSalt = backup[..SaltSize];
@@ -927,7 +884,7 @@ public sealed class Vault : IDisposable
         }
     }
 
-    /// <summary>A copy of the vault file with its header (salt + parameters) replaced by the one from the backup.</summary>
+    /// <summary>A copy of the vault file with its header (salt + parameters) replaced by the one from the backup</summary>
     private static byte[] WithBackupHeader(byte[] vault, HeaderBackupInfo b)
     {
         int header = HeaderLength(b.HeaderFormat);
@@ -939,7 +896,7 @@ public sealed class Vault : IDisposable
         return repaired;
     }
 
-    /// <summary>Whether the vault bytes open with the backup's format/parameters and this password + PIM. Nothing is written.</summary>
+    /// <summary>Whether the vault bytes open with the backup's format/parameters and this password + PIM</summary>
     private static bool OpensWith(string vaultPath, byte[] bytes, HeaderBackupInfo b, string masterPassword, int pim)
     {
         var device = DeviceSecretFor(b.HeaderFormat, b.DeviceBound);
@@ -955,7 +912,7 @@ public sealed class Vault : IDisposable
         }
     }
 
-    /// <summary>Restores the vault header from a backup. Before writing, it verifies the vault actually opens with the restored header. Keeps the original as *.before-restore. Supports backups from formats v7 down to v2.</summary>
+    /// <summary>Restores the vault header from a backup</summary>
     public static void RestoreHeader(string vaultPath, string backupPath, string masterPassword, int pim = 0)
     {
         var b = ReadHeaderBackup(backupPath, masterPassword, pim);
@@ -969,7 +926,7 @@ public sealed class Vault : IDisposable
         WriteChecksum(vaultPath, repaired);
     }
 
-    /// <summary>Result of a read-only header check (see <see cref="CheckHeader"/>).</summary>
+    /// <summary>Result of a read-only header check (see <see cref="CheckHeader"/>)</summary>
     public sealed record HeaderCheckReport(
         int BackupFormat,
         string BackupKdf,
@@ -982,7 +939,7 @@ public sealed class Vault : IDisposable
         bool BackupRepairsVault,
         ChecksumStatus Checksum);
 
-    /// <summary>VeraCrypt-style header check that changes nothing: verifies the backup opens with the password, whether the vault opens with its current header, whether that header is identical to the backup, and whether restoring from the backup would make the vault open. Throws <see cref="WrongPasswordException"/> when the backup does not open with the password.</summary>
+    /// <summary>VeraCrypt-style header check that changes nothing: verifies the backup opens with the password, whether the vault opens with its current header, whether that header is identical to the backup, and whether restoring from the backup would make the vault open</summary>
     public static HeaderCheckReport CheckHeader(string vaultPath, string backupPath, string masterPassword, int pim = 0)
     {
         var b = ReadHeaderBackup(backupPath, masterPassword, pim);
@@ -1017,7 +974,7 @@ public sealed class Vault : IDisposable
             needsDeviceKey, repaired is null, matches, opens, openedFormat, repairs, checksum);
     }
 
-    /// <summary>Human-readable key derivation of a format (as stored in a header backup); the PIM is not shown.</summary>
+    /// <summary>Human-readable key derivation of a format (as stored in a header backup); the PIM is not shown</summary>
     private static string DescribeKdf(Format f, Argon2Params? p) => f switch
     {
         Format.V7 or Format.V6 => p!.ToString() + " × PIM",
@@ -1027,20 +984,17 @@ public sealed class Vault : IDisposable
         _ => "PBKDF2-HMAC-SHA256, 2,000,000 iterations"
     };
 
-    // ---------------- file checksum: detects changes made outside Phrasia ----------------
-    // After every write Phrasia stores HMAC-SHA256(device key, whole vault file) in *.sum. The vault itself is
-    // authenticated by AES-GCM/ChaCha20-Poly1305 (any change makes it fail to open), but that needs the password;
-    // the checksum also tells that the file was edited, damaged or replaced (e.g. by an older copy) since Phrasia
-    // last saved it. Keyed with the device secret, so it cannot simply be recomputed by someone else.
+    // File checksum: detects changes made outside Phrasia
+    // After every write Phrasia stores HMAC-SHA256(device key, whole vault file) in *.sum
 
-    /// <summary>Result of comparing the vault file with the checksum stored when Phrasia last saved it.</summary>
+    /// <summary>Result of comparing the vault file with the checksum stored when Phrasia last saved it</summary>
     public enum ChecksumStatus
     {
-        /// <summary>The file is exactly what Phrasia last saved.</summary>
+        /// <summary>The file is exactly what Phrasia last saved</summary>
         Unchanged,
-        /// <summary>The file was changed, damaged or replaced outside Phrasia.</summary>
+        /// <summary>The file was changed, damaged or replaced outside Phrasia</summary>
         Changed,
-        /// <summary>No checksum yet (older version, first run) or it cannot be verified on this computer.</summary>
+        /// <summary>No checksum yet (older version, first run) or it cannot be verified on this computer</summary>
         Missing
     }
 
@@ -1048,11 +1002,10 @@ public sealed class Vault : IDisposable
     private static readonly byte[] ChecksumInfo = "Phrasia vault file checksum v1"u8.ToArray();
     private const byte ChecksumPlain = 0, ChecksumKeyed = 1;
 
-    /// <summary>Path of the checksum file next to the vault.</summary>
+    /// <summary>Path of the checksum file next to the vault</summary>
     public static string ChecksumPath(string vaultPath) => vaultPath + ".sum";
 
-    /// <summary>Stores the checksum of the vault file (read from disk when <paramref name="content"/> is null). Never throws –
-    /// a missing checksum only means the next check reports "no checksum yet".</summary>
+    /// <summary>Stores the checksum of the vault file (read from disk when <paramref name="content"/> is null)</summary>
     public static void WriteChecksum(string vaultPath, byte[]? content = null)
     {
         try
@@ -1068,7 +1021,7 @@ public sealed class Vault : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException) { }
     }
 
-    /// <summary>Compares the vault file (read from disk when <paramref name="content"/> is null) with its stored checksum.</summary>
+    /// <summary>Compares the vault file (read from disk when <paramref name="content"/> is null) with its stored checksum</summary>
     public static ChecksumStatus VerifyChecksum(string vaultPath, byte[]? content = null)
     {
         try
@@ -1082,7 +1035,7 @@ public sealed class Vault : IDisposable
             content ??= File.ReadAllBytes(vaultPath);
             var mac = ComputeChecksum(content, out byte mode);
             if (mode != data[ChecksumMagic.Length])
-                return ChecksumStatus.Missing; // made with/without the device key – cannot be compared here
+                return ChecksumStatus.Missing; // made with/without the device key
             return CryptographicOperations.FixedTimeEquals(mac, data.AsSpan(macOffset))
                 ? ChecksumStatus.Unchanged
                 : ChecksumStatus.Changed;
@@ -1093,7 +1046,7 @@ public sealed class Vault : IDisposable
         }
     }
 
-    /// <summary>HMAC-SHA256 keyed by the device secret (via HKDF), or plain SHA-256 where no device secret exists.</summary>
+    /// <summary>HMAC-SHA256 keyed by the device secret (via HKDF), or plain SHA-256 where no device secret exists</summary>
     private static byte[] ComputeChecksum(ReadOnlySpan<byte> content, out byte mode)
     {
         var device = DeviceKeyStore.Current();
@@ -1109,9 +1062,9 @@ public sealed class Vault : IDisposable
         finally { CryptographicOperations.ZeroMemory(key); }
     }
 
-    // ---------------- secure delete ----------------
+    // Secure delete
 
-    /// <summary>Securely erases the vault and its working files (*.tmp, *.before-restore): content is overwritten twice with random data (flushed to disk), truncated to 0 B, renamed to a random name, then deleted. Returns the number of deleted files.</summary>
+    /// <summary>Securely erases the vault and its working files (*.tmp, *.before-restore): content is overwritten twice with random data (flushed to disk), truncated to 0 B, renamed to a random name, then deleted</summary>
     public static int SecureDelete(string vaultPath)
     {
         int count = 0;
@@ -1124,7 +1077,7 @@ public sealed class Vault : IDisposable
         return count;
     }
 
-    /// <summary>Overwrites a file with random data (flushed to disk), truncates, renames, then deletes it.</summary>
+    /// <summary>Overwrites a file with random data (flushed to disk), truncates, renames, then deletes it</summary>
     public static void SecureDeleteFile(string path, int passes = 2)
     {
         var info = new FileInfo(path);
@@ -1160,9 +1113,9 @@ public sealed class Vault : IDisposable
         File.Delete(renamed);
     }
 
-    // ---------------- backup import ----------------
+    // Backup import
 
-    /// <summary>Reads entries from a vault backup (*.pgv) without modifying it (a temporary copy is opened – an old format would otherwise be rewritten on open).</summary>
+    /// <summary>Reads entries from a vault backup (*.pgv) without modifying it (a temporary copy is opened – an old format would otherwise be rewritten on open)</summary>
     public static List<VaultEntry> ReadEntriesFromBackup(string backupPath, string masterPassword, int pim = 0)
     {
         var tmp = Path.Combine(Path.GetTempPath(), "pgv-import-" + Guid.NewGuid().ToString("N") + ".pgv");
@@ -1179,7 +1132,7 @@ public sealed class Vault : IDisposable
         }
     }
 
-    /// <summary>Replaces the vault with a backup. First verifies the backup password; keeps the current vault (if any) as *.before-restore.</summary>
+    /// <summary>Replaces the vault with a backup</summary>
     public static void RestoreFromBackup(string vaultPath, string backupPath, string masterPassword, int pim = 0)
     {
         if (Path.GetFullPath(vaultPath).Equals(Path.GetFullPath(backupPath), StringComparison.OrdinalIgnoreCase))
@@ -1195,7 +1148,7 @@ public sealed class Vault : IDisposable
         WriteChecksum(vaultPath, restored);
     }
 
-    /// <summary>Merges entries (e.g. from a backup) into the vault. An entry with the same Id is overwritten only if the backup's is newer. Does not save – the caller calls Save().</summary>
+    /// <summary>Merges entries (e.g. from a backup) into the vault</summary>
     public (int Added, int Updated, int Skipped) Merge(IEnumerable<VaultEntry> items)
     {
         int added = 0, updated = 0, skipped = 0;
@@ -1224,7 +1177,7 @@ public sealed class Vault : IDisposable
         return (added, updated, skipped);
     }
 
-    /// <summary>Deletes a file, ignoring I/O and access errors.</summary>
+    /// <summary>Deletes a file, ignoring I/O and access errors</summary>
     private static void TryDelete(string path)
     {
         try { if (File.Exists(path)) File.Delete(path); }
@@ -1232,7 +1185,7 @@ public sealed class Vault : IDisposable
         catch (UnauthorizedAccessException) { }
     }
 
-    /// <summary>Locks the vault: wipes the protected key from memory. Waits for an in-progress save/re-key to finish (milliseconds), so the vault file is never left half re-keyed.</summary>
+    /// <summary>Locks the vault: wipes the protected key from memory</summary>
     public void Dispose()
     {
         lock (_gate)
@@ -1244,23 +1197,23 @@ public sealed class Vault : IDisposable
         }
     }
 
-    /// <summary>Error for operations on a locked (disposed) vault.</summary>
+    /// <summary>Error for operations on a locked (disposed) vault</summary>
     private static ObjectDisposedException LockedError() => new(nameof(Vault), "The vault is locked.");
 
-    /// <summary>Throws if the vault has been locked. The caller must hold <see cref="_gate"/>.</summary>
+    /// <summary>Throws if the vault has been locked</summary>
     private void ThrowIfLocked()
     {
         if (_disposed || _key is null) throw LockedError();
     }
 
-    // ---------------- key derivation ----------------
+    // Key derivation
 
-    /// <summary>Array in pinned, locked (VirtualLock) memory – the GC does not move it and it is not paged to disk.</summary>
+    /// <summary>Array in pinned, locked (VirtualLock) memory – the GC does not move it and it is not paged to disk</summary>
     private static byte[] Pinned(int size) => SecureMemory.AllocLocked(size);
 
-    // ikm (optional): a provider of a cached Argon2 output – when opening, it avoids recomputing Argon2
-    // across formats with the same parameters (v7/v6). When null, Argon2 is computed directly.
-    /// <summary>Derives the encryption key for a format (optionally via a cached Argon2 ikm provider).</summary>
+    // ikm (optional): a provider of a cached Argon2 output – when opening, it avoids recomputing Argon2 across
+    // formats with the same parameters (v7/v6)
+    /// <summary>Derives the encryption key for a format (optionally via a cached Argon2 ikm provider)</summary>
     private static byte[] DeriveKey(Format format, string password, byte[] salt, Argon2Params? p, int pim, byte[]? deviceSecret,
         Func<Argon2Params, byte[]>? ikm = null) => format switch
     {
@@ -1272,7 +1225,7 @@ public sealed class Vault : IDisposable
         _ => DeriveKeyV2(password, salt)
     };
 
-    /// <summary>v6/v7: effective passes = stored (calibrated) × PIM. The PIM is secret and not stored in the file.</summary>
+    /// <summary>v6/v7: effective passes = stored (calibrated) * PIM</summary>
     private static Argon2Params EffectivePimParams(Argon2Params? p, int pim)
     {
         if (p is null) throw new ArgumentNullException(nameof(p));
@@ -1280,7 +1233,7 @@ public sealed class Vault : IDisposable
         return p with { Passes = p.Passes * pim };
     }
 
-    /// <summary>v7: Argon2id → (optionally mixed with the device secret) → HKDF → 64 B = two 32 B subkeys (AES-256-GCM + ChaCha20-Poly1305). The device secret binds the vault to this PC/account.</summary>
+    /// <summary>v7: Argon2id → (optionally mixed with the device secret) → HKDF → 64 B = two 32 B subkeys (AES-256-GCM + ChaCha20-Poly1305)</summary>
     private static byte[] DeriveKeyV7(string password, byte[] salt, Argon2Params eff, byte[]? deviceSecret,
         Func<Argon2Params, byte[]>? ikmProvider)
     {
@@ -1310,7 +1263,7 @@ public sealed class Vault : IDisposable
         }
     }
 
-    /// <summary>v4/v5/v6: Argon2id (64 B) → HKDF-SHA256 with "info" → key in pinned memory.</summary>
+    /// <summary>v4/v5/v6: Argon2id (64 B) → HKDF-SHA256 with "info" → key in pinned memory</summary>
     private static byte[] DeriveKeyArgon2(string password, byte[] salt, Argon2Params p, byte[] info, int keyLen,
         Func<Argon2Params, byte[]>? ikmProvider = null)
     {
@@ -1329,7 +1282,7 @@ public sealed class Vault : IDisposable
         }
     }
 
-    /// <summary>v3: PBKDF2-HMAC-SHA512 (1M iterations, 64 B) → HKDF-SHA256 with "info" → 32 B key for AES-256-GCM.</summary>
+    /// <summary>v3: PBKDF2-HMAC-SHA512 (1M iterations, 64 B) → HKDF-SHA256 with "info" → 32 B key for AES-256-GCM</summary>
     private static byte[] DeriveKeyV3(string password, byte[] salt)
     {
         var ikm = Pinned(64);
@@ -1346,10 +1299,10 @@ public sealed class Vault : IDisposable
         }
     }
 
-    /// <summary>v2 (read-only legacy): PBKDF2-HMAC-SHA256, 2M iterations.</summary>
+    /// <summary>v2 (read-only legacy): PBKDF2-HMAC-SHA256, 2M iterations</summary>
     private static byte[] DeriveKeyV2(string password, byte[] salt) => DerivePbkdf2Sha256(password, salt, V2Iterations);
 
-    /// <summary>Legacy v2 key derivation: PBKDF2-HMAC-SHA256 with the given iteration count.</summary>
+    /// <summary>Legacy v2 key derivation: PBKDF2-HMAC-SHA256 with the given iteration count</summary>
     private static byte[] DerivePbkdf2Sha256(string password, byte[] salt, int iterations)
     {
         var key = Pinned(KeySize);
@@ -1357,7 +1310,7 @@ public sealed class Vault : IDisposable
         return key;
     }
 
-    /// <summary>JSON envelope of the legacy v1 vault format.</summary>
+    /// <summary>JSON envelope of the legacy v1 vault format</summary>
     private sealed class Envelope
     {
         public int Version { get; set; } = 1;

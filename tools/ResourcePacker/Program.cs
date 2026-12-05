@@ -1,13 +1,13 @@
-// Phrasia ResourcePacker – Copyright (C) 2026 Lukáš "LUKI" Maár – GPL-3.0
-// Encrypts the plain word lists in Resources/ into the r_*.bin files embedded in Phrasia.exe
-// (AES-256-GCM, see Core/Crypto/ResourceProtection.cs), or verifies existing ones.
+// Phrasia ResourcePacker – Copyright (C) 2026 Lukáš "LUKI" Maár – GPL-3.0 Encrypts the plain word lists in Resources/
+// into the r_*.bin files embedded in Phrasia.exe (AES-256-GCM, see Core/Crypto/ResourceProtection.cs), or verifies
+// existing ones
 using Phrasia;
 
 var map = new (string Resource, string Source)[]
 {
     ("r_sk", "sk_common.txt"),
     ("r_en", "en_eff.txt"),
-    ("r_cs", "cs_words.txt.gz"), // kept gzipped; the app gunzips it after decryption
+    ("r_cs", "cs_words.txt.gz"), // kept gzipped
 };
 
 if (args.Length < 1 || args.Contains("-h") || args.Contains("--help"))

@@ -2,14 +2,13 @@ using System.Windows;
 
 namespace Phrasia;
 
-/// <summary>Update check through Velopack: shows a banner when a newer version exists; "Update" downloads it,
-/// closes Phrasia through the normal close path and restarts into the new version.</summary>
+/// <summary>Update check through Velopack: shows a banner when a newer version exists; "Update" downloads it, closes Phrasia through the normal close path and restarts into the new version</summary>
 public partial class MainWindow
 {
     private AppUpdate? _update;
     private bool _updateRunning;
 
-    /// <summary>When enabled in Settings, checks GitHub in the background a few seconds after start.</summary>
+    /// <summary>When enabled in Settings, checks GitHub in the background a few seconds after start</summary>
     private void InitUpdateCheck()
     {
         if (!_presetFile.CheckForUpdates) return;
@@ -21,7 +20,7 @@ public partial class MainWindow
         _ = CheckForUpdateAsync(TimeSpan.FromSeconds(3));
     }
 
-    /// <summary>Queries GitHub; any failure (offline, proxy, rate limit) is only logged – the app works the same.</summary>
+    /// <summary>Queries GitHub; any failure (offline, proxy, rate limit) is only logged – the app works the same</summary>
     private async Task CheckForUpdateAsync(TimeSpan delay)
     {
         try
@@ -43,13 +42,11 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            Log.Info("Update check skipped: {Reason}", ex.Message); // offline etc. – not an error for the user
+            Log.Info("Update check skipped: {Reason}", ex.Message); // offline etc
         }
     }
 
-    /// <summary>Manual check from Settings › "Check now": works even when the startup check is off, ignores a
-    /// skipped version, and always tells the user the result (newer version, up to date, or why it failed).
-    /// Messages are shown over <paramref name="owner"/> (the Settings window).</summary>
+    /// <summary>Manual check from Settings -> "Check now": works even when the startup check is off, ignores a skipped version, and always tells the user the result (newer version, up to date, or why it failed)</summary>
     internal async Task CheckForUpdatesNowAsync(Window owner)
     {
         if (!AppUpdater.CanUpdate)
@@ -91,7 +88,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Remembers the offered release and shows the update banner.</summary>
+    /// <summary>Remembers the offered release and shows the update banner</summary>
     private void ShowUpdateBanner(AppUpdate update)
     {
         _update = update;
@@ -104,9 +101,7 @@ public partial class MainWindow
         if (_update is not null) await InstallUpdateAsync(_update);
     }
 
-    /// <summary>Downloads the update, then closes Phrasia through the normal close path (secrets cleared, settings
-    /// saved, vault disposed) and lets the Velopack updater apply it and restart. If closing is refused (a vault
-    /// operation is still running) the update is not applied and the user can try again.</summary>
+    /// <summary>Downloads the update, then closes Phrasia through the normal close path (secrets cleared, settings saved, vault disposed) and lets the Velopack updater apply it and restart</summary>
     private async Task InstallUpdateAsync(AppUpdate update)
     {
         if (_updateRunning) return;
@@ -134,7 +129,7 @@ public partial class MainWindow
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             Log.Error(ex, "Update to {Version} failed", version);
-            if (closed) return; // window already gone – nothing to show it on; the log has the details
+            if (closed) return; // window already gone
             UpdateText.Text = $"Phrasia {version} is available – you have {AppVersion}.";
             AppMessageBox.Show(this, "The update could not be downloaded or installed:\n" + ex.Message +
                 "\n\nYou can download it manually from the GitHub releases page.", "Update",
@@ -147,7 +142,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Remembers the offered version so it is not shown again.</summary>
+    /// <summary>Remembers the offered version so it is not shown again</summary>
     private void UpdateSkip_Click(object sender, RoutedEventArgs e)
     {
         if (_update is not null)
@@ -158,6 +153,6 @@ public partial class MainWindow
         UpdateBanner.Visibility = Visibility.Collapsed;
     }
 
-    /// <summary>Hides the banner until the next start.</summary>
+    /// <summary>Hides the banner until the next start</summary>
     private void UpdateDismiss_Click(object sender, RoutedEventArgs e) => UpdateBanner.Visibility = Visibility.Collapsed;
 }

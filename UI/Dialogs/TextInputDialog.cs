@@ -4,15 +4,15 @@ using System.Windows.Media;
 
 namespace Phrasia;
 
-/// <summary>Modal dialog for entering a short, non-empty text value (e.g. a preset name).</summary>
+/// <summary>Modal dialog for entering a short, non-empty text value (e.g. a preset name)</summary>
 internal sealed class TextInputDialog : Window
 {
     private readonly TextBox _box;
 
-    /// <summary>The trimmed text the user entered.</summary>
+    /// <summary>The trimmed text the user entered</summary>
     public string Value => _box.Text.Trim();
 
-    /// <summary>Builds the dialog; the Save button stays disabled while the field is empty.</summary>
+    /// <summary>Builds the dialog; the Save button stays disabled while the field is empty</summary>
     public TextInputDialog(Window owner, string title, string message, string initial = "", int maxLength = 40)
     {
         Owner = owner;

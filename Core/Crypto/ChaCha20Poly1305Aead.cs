@@ -4,23 +4,18 @@ using System.Security.Cryptography;
 
 namespace Phrasia;
 
-/// <summary>
-/// ChaCha20-Poly1305 AEAD (RFC 8439): 256-bit key, 96-bit nonce, 128-bit tag.
-/// Uses the operating-system implementation when available (Windows 11 / Server 2022, Linux, macOS) and an
-/// equivalent managed implementation otherwise – Windows 10 does not provide ChaCha20-Poly1305. Both produce
-/// byte-identical output, so a vault written on one computer opens on the other.
-/// </summary>
+/// <summary>ChaCha20-Poly1305 AEAD (RFC 8439): 256-bit key, 96-bit nonce, 128-bit tag</summary>
 internal static class ChaCha20Poly1305Aead
 {
     private const int KeySize = 32, NonceSize = 12, TagSize = 16;
 
-    /// <summary>Test switch: always use the managed implementation.</summary>
+    /// <summary>Test switch: always use the managed implementation</summary>
     internal static bool ForceManaged;
 
-    /// <summary>True when the operating-system implementation is used.</summary>
+    /// <summary>True when the operating-system implementation is used</summary>
     public static bool UsesNative => !ForceManaged && ChaCha20Poly1305.IsSupported;
 
-    /// <summary>Encrypts <paramref name="plaintext"/> into <paramref name="ciphertext"/> (same length) and writes the 16-byte tag.</summary>
+    /// <summary>Encrypts <paramref name="plaintext"/> into <paramref name="ciphertext"/> (same length) and writes the 16-byte tag</summary>
     public static void Encrypt(ReadOnlySpan<byte> key, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> plaintext,
         Span<byte> ciphertext, Span<byte> tag, ReadOnlySpan<byte> associatedData)
     {
@@ -38,8 +33,7 @@ internal static class ChaCha20Poly1305Aead
         ComputeTag(key, nonce, associatedData, ciphertext, tag);
     }
 
-    /// <summary>Verifies the tag and decrypts. On a wrong key, nonce, tag or data throws
-    /// <see cref="AuthenticationTagMismatchException"/> and leaves <paramref name="plaintext"/> zeroed.</summary>
+    /// <summary>Verifies the tag and decrypts</summary>
     public static void Decrypt(ReadOnlySpan<byte> key, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> ciphertext,
         ReadOnlySpan<byte> tag, Span<byte> plaintext, ReadOnlySpan<byte> associatedData)
     {
@@ -67,7 +61,7 @@ internal static class ChaCha20Poly1305Aead
         ChaCha20Xor(key, nonce, 1, ciphertext, plaintext);
     }
 
-    /// <summary>Validates the fixed key, nonce and tag sizes.</summary>
+    /// <summary>Validates the fixed key, nonce and tag sizes</summary>
     private static void CheckSizes(ReadOnlySpan<byte> key, ReadOnlySpan<byte> nonce, int tagLength)
     {
         if (key.Length != KeySize) throw new ArgumentException("ChaCha20-Poly1305 needs a 256-bit key.", nameof(key));
@@ -75,9 +69,9 @@ internal static class ChaCha20Poly1305Aead
         if (tagLength != TagSize) throw new ArgumentException("ChaCha20-Poly1305 uses a 128-bit tag.", "tag");
     }
 
-    // ---------------- ChaCha20 (RFC 8439, section 2.3 – 2.4) ----------------
+    // ChaCha20 (RFC 8439, section 2.3 – 2.4)
 
-    /// <summary>XORs <paramref name="input"/> with the ChaCha20 keystream starting at block <paramref name="counter"/>.</summary>
+    /// <summary>XORs <paramref name="input"/> with the ChaCha20 keystream starting at block <paramref name="counter"/></summary>
     private static void ChaCha20Xor(ReadOnlySpan<byte> key, ReadOnlySpan<byte> nonce, uint counter,
         ReadOnlySpan<byte> input, Span<byte> output)
     {
@@ -107,7 +101,7 @@ internal static class ChaCha20Poly1305Aead
         }
     }
 
-    /// <summary>The ChaCha20 block function: 20 rounds over a copy of the state, then added to it (little-endian output).</summary>
+    /// <summary>The ChaCha20 block function: 20 rounds over a copy of the state, then added to it (little-endian output)</summary>
     private static void Block(ReadOnlySpan<uint> state, Span<uint> x, Span<byte> output)
     {
         state.CopyTo(x);
@@ -125,7 +119,7 @@ internal static class ChaCha20Poly1305Aead
         for (int i = 0; i < 16; i++) BinaryPrimitives.WriteUInt32LittleEndian(output.Slice(4 * i), x[i] + state[i]);
     }
 
-    /// <summary>The ChaCha quarter round.</summary>
+    /// <summary>The ChaCha quarter round</summary>
     private static void QuarterRound(Span<uint> x, int a, int b, int c, int d)
     {
         x[a] += x[b]; x[d] = BitOperations.RotateLeft(x[d] ^ x[a], 16);
@@ -134,9 +128,9 @@ internal static class ChaCha20Poly1305Aead
         x[c] += x[d]; x[b] = BitOperations.RotateLeft(x[b] ^ x[c], 7);
     }
 
-    // ---------------- AEAD construction (RFC 8439, section 2.8) ----------------
+    // AEAD construction (RFC 8439, section 2.8)
 
-    /// <summary>Poly1305 over aad ‖ pad16 ‖ ciphertext ‖ pad16 ‖ len(aad) ‖ len(ciphertext), keyed by ChaCha20 block 0.</summary>
+    /// <summary>Poly1305 over aad ‖ pad16 ‖ ciphertext ‖ pad16 ‖ len(aad) ‖ len(ciphertext), keyed by ChaCha20 block 0</summary>
     private static void ComputeTag(ReadOnlySpan<byte> key, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> aad,
         ReadOnlySpan<byte> ciphertext, Span<byte> tag)
     {
@@ -161,9 +155,9 @@ internal static class ChaCha20Poly1305Aead
         }
     }
 
-    // ---------------- Poly1305 (RFC 8439, section 2.5) – 26-bit limbs, constant time ----------------
+    // Poly1305 (RFC 8439, section 2.5) – 26-bit limbs, constant time
 
-    /// <summary>Poly1305 one-time authenticator over full 16-byte blocks (the AEAD construction pads every part to 16 bytes).</summary>
+    /// <summary>Poly1305 one-time authenticator over full 16-byte blocks (the AEAD construction pads every part to 16 bytes)</summary>
     private struct Poly1305
     {
         private const uint Mask26 = 0x3ffffff;
@@ -171,7 +165,7 @@ internal static class ChaCha20Poly1305Aead
         private uint _h0, _h1, _h2, _h3, _h4;
         private uint _pad0, _pad1, _pad2, _pad3;
 
-        /// <summary>Loads the 32-byte one-time key: clamped r (first half) and s (second half).</summary>
+        /// <summary>Loads the 32-byte one-time key: clamped r (first half) and s (second half)</summary>
         public Poly1305(ReadOnlySpan<byte> key)
         {
             uint t0 = LE(key, 0), t1 = LE(key, 4), t2 = LE(key, 8), t3 = LE(key, 12);
@@ -185,7 +179,7 @@ internal static class ChaCha20Poly1305Aead
             _pad0 = LE(key, 16); _pad1 = LE(key, 20); _pad2 = LE(key, 24); _pad3 = LE(key, 28);
         }
 
-        /// <summary>Absorbs data as full 16-byte blocks, zero-padding the last one (AEAD "pad16").</summary>
+        /// <summary>Absorbs data as full 16-byte blocks, zero-padding the last one (AEAD "pad16")</summary>
         public void UpdatePadded(ReadOnlySpan<byte> data)
         {
             int full = data.Length & ~15;
@@ -198,7 +192,7 @@ internal static class ChaCha20Poly1305Aead
             CryptographicOperations.ZeroMemory(last);
         }
 
-        /// <summary>h = (h + block + 2^128) · r mod 2^130 − 5.</summary>
+        /// <summary>h = (h + block + 2^128) · r mod 2^130 − 5</summary>
         private void Block(ReadOnlySpan<byte> m)
         {
             _h0 += LE(m, 0) & Mask26;
@@ -223,7 +217,7 @@ internal static class ChaCha20Poly1305Aead
             _h0 &= Mask26;
         }
 
-        /// <summary>Fully reduces h, adds s and writes the 16-byte tag; then wipes the state.</summary>
+        /// <summary>Fully reduces h, adds s and writes the 16-byte tag; then wipes the state</summary>
         public void Finish(Span<byte> tag)
         {
             uint c = _h1 >> 26; _h1 &= Mask26; _h2 += c;
@@ -264,7 +258,7 @@ internal static class ChaCha20Poly1305Aead
             this = default; // wipe key material and state
         }
 
-        /// <summary>Reads a little-endian 32-bit word.</summary>
+        /// <summary>Reads a little-endian 32-bit word</summary>
         private static uint LE(ReadOnlySpan<byte> b, int offset) => BinaryPrimitives.ReadUInt32LittleEndian(b.Slice(offset));
     }
 }

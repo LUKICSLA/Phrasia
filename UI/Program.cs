@@ -1,8 +1,6 @@
 namespace Phrasia;
 
-/// <summary>Process entry point. Velopack must run first: when Setup.exe or an update launches Phrasia with an
-/// install/update/uninstall hook argument, <see cref="Velopack.VelopackApp.Run"/> handles it and exits the
-/// process before any window opens. In a normal start it returns immediately.</summary>
+/// <summary>Process entry point</summary>
 public static class Program
 {
     [STAThread]

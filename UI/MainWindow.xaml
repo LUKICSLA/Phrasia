@@ -12,10 +12,17 @@
 
     <DockPanel>
 
-        <!-- ===================== HEADER ===================== -->
+        <!-- HEADER -->
         <Border DockPanel.Dock="Top" Background="{DynamicResource SurfaceBrush}"
                 BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="24,14">
             <DockPanel>
+                <Button x:Name="HelpButton" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" VerticalAlignment="Center"
+                        Margin="8,0,0,0" Click="Help_Click" ToolTip="User guide – opens the topic for the current screen (F1)">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE897;"/>
+                        <TextBlock Text="Help"/>
+                    </StackPanel>
+                </Button>
                 <Button x:Name="SettingsButton" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" VerticalAlignment="Center"
                         Margin="8,0,0,0" Click="OpenSettings_Click" ToolTip="Security, backups, password health, appearance and updates (Ctrl+,)">
                     <StackPanel Orientation="Horizontal">
@@ -49,7 +56,7 @@
             </DockPanel>
         </Border>
 
-        <!-- ===================== UPDATE BANNER (shown when GitHub has a newer release) ===================== -->
+        <!-- UPDATE BANNER (shown when GitHub has a newer release) -->
         <Border x:Name="UpdateBanner" DockPanel.Dock="Top" Visibility="Collapsed" Background="{DynamicResource AccentSoftBrush}"
                 BorderBrush="{DynamicResource AccentLineBrush}" BorderThickness="0,0,0,1" Padding="24,8">
             <DockPanel>
@@ -73,7 +80,36 @@
             </DockPanel>
         </Border>
 
-        <!-- ===================== FOOTER ===================== -->
+        <!-- SAFETY-LIMITS COUNTDOWN (removal requested in Settings -> Advanced) -->
+        <Border x:Name="LimitsBanner" DockPanel.Dock="Top" Visibility="Collapsed" Background="{DynamicResource DangerSoftBrush}"
+                BorderBrush="{DynamicResource DangerLineBrush}" BorderThickness="0,0,0,1" Padding="24,8">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="10,5" Margin="6,0,0,0"
+                        VerticalAlignment="Center" Content="What is this?" Click="LimitsBannerHelp_Click"/>
+                <Button x:Name="LimitsCancelButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Padding="12,5" Margin="12,0,0,0"
+                        VerticalAlignment="Center" Click="LimitsCancel_Click" ToolTip="Keep the safety limits – nothing changes">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE711;" FontSize="12" Margin="0,0,6,0"/>
+                        <TextBlock Text="Cancel – keep the limits"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="LimitsExtendButton" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="10,5" Margin="6,0,0,0"
+                        VerticalAlignment="Center" Content="Extend…" Click="LimitsExtend_Click" Visibility="Collapsed"
+                        ToolTip="Keep the limits off for longer – needs your master password, PIM and a code"/>
+                <Button x:Name="LimitsRestoreButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Padding="12,5" Margin="12,0,0,0"
+                        VerticalAlignment="Center" Click="LimitsRestore_Click" Visibility="Collapsed" ToolTip="Turn the safety limits back on now">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE72E;" FontSize="12" Margin="0,0,6,0"/>
+                        <TextBlock Text="Turn the limits back on"/>
+                    </StackPanel>
+                </Button>
+                <TextBlock Style="{StaticResource Icon}" Text="&#xE7BA;" Foreground="{DynamicResource DangerBrush}"/>
+                <TextBlock x:Name="LimitsBannerText" VerticalAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold"
+                           Foreground="{DynamicResource DangerBrush}"/>
+            </DockPanel>
+        </Border>
+
+        <!-- FOOTER -->
         <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0"
                 Background="{DynamicResource SurfaceBrush}" Padding="24,8">
             <DockPanel>
@@ -98,7 +134,7 @@
             </DockPanel>
         </Border>
 
-        <!-- ===================== PRIVACY BANNER ===================== -->
+        <!-- PRIVACY BANNER -->
         <Border DockPanel.Dock="Top" Background="{DynamicResource PrivacyBrush}"
                 BorderBrush="{DynamicResource PrivacyLineBrush}" BorderThickness="0,0,0,1" Padding="24,9">
             <DockPanel LastChildFill="True">
@@ -114,7 +150,7 @@
 
         <TabControl x:Name="MainTabs" Margin="24,18,24,18">
 
-            <!-- ===================== GENERATOR ===================== -->
+            <!-- GENERATOR -->
             <TabItem>
                 <TabItem.Header>
                     <StackPanel Orientation="Horizontal">
@@ -363,7 +399,7 @@
                                                 <TextBlock Text="Generate"/>
                                             </StackPanel>
                                         </Button>
-                                        <Button Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="Copy_Click"
+                                        <Button x:Name="CopyButton" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="Copy_Click"
                                                 ToolTip="Copy (Ctrl+C) – cleared from the clipboard after 20 s">
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock Style="{StaticResource Icon}" Text="&#xE8C8;"/>
@@ -436,7 +472,7 @@
                 </Grid>
             </TabItem>
 
-            <!-- ===================== VAULT ===================== -->
+            <!-- VAULT -->
             <TabItem x:Name="VaultTab">
                 <TabItem.Header>
                     <StackPanel Orientation="Horizontal">
@@ -626,10 +662,10 @@
                                         </Button>
                                     </UniformGrid>
                                     <Button Style="{StaticResource GhostButton}" Margin="0,8,0,0" Click="ChangeMaster_Click"
-                                            ToolTip="Re-encrypts the vault with a new master password and a fresh salt">
+                                            ToolTip="Changes the master password, the PIM, or both – re-encrypts the vault with a fresh salt">
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Style="{StaticResource Icon}" Text="&#xE8D7;" FontSize="12"/>
-                                            <TextBlock Text="Change master password…"/>
+                                            <TextBlock Text="Change password / PIM…"/>
                                         </StackPanel>
                                     </Button>
                                     <Button Style="{StaticResource GhostButton}" Margin="0,4,0,0" Click="TuneKdf_Click"
@@ -654,10 +690,17 @@
                                         </StackPanel>
                                     </Button>
                                     <Button Style="{StaticResource GhostButton}" Margin="0,4,0,0" Click="ImportKeePass_Click"
-                                            ToolTip="Adds items from a KeePass database (*.kdbx), a KeePass XML export, or a CSV export of KeePassXC, Bitwarden, Proton Pass, 1Password, Chrome/Edge or Firefox">
+                                            ToolTip="Adds items from a Phrasia export (*.phrx), a KeePass database (*.kdbx), a KeePass XML export, or a CSV export of KeePassXC, Bitwarden, Proton Pass, 1Password, Chrome/Edge or Firefox">
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Style="{StaticResource Icon}" Text="&#xE8B5;" FontSize="12"/>
-                                            <TextBlock Text="Import from KeePass / CSV…"/>
+                                            <TextBlock Text="Import (.phrx, KeePass, CSV)…"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Style="{StaticResource GhostButton}" Margin="0,4,0,0" Click="ExportItems_Click"
+                                            ToolTip="Saves all, the shown or the selected items to an encrypted .phrx file (own export password, not bound to this PC) – or, only for moving to another manager, to an unencrypted CSV">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Icon}" Text="&#xEDE1;" FontSize="12"/>
+                                            <TextBlock Text="Export items…"/>
                                         </StackPanel>
                                     </Button>
                                 </StackPanel>

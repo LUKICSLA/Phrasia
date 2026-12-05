@@ -4,15 +4,12 @@ using System.Windows.Media;
 
 namespace Phrasia;
 
-/// <summary>
-/// Confirmation dialog for irreversible vault erasure: the user must type the word ERASE
-/// to enable the destructive button.
-/// </summary>
+/// <summary>Confirmation dialog for irreversible vault erasure: the user must type the word ERASE to enable the destructive button</summary>
 internal sealed class ConfirmEraseDialog : Window
 {
     private const string ConfirmWord = "ERASE";
 
-    /// <summary>Builds the dialog; the erase button enables only when the confirmation word matches.</summary>
+    /// <summary>Builds the dialog; the erase button enables only when the confirmation word matches</summary>
     public ConfirmEraseDialog(Window owner)
     {
         Owner = owner;

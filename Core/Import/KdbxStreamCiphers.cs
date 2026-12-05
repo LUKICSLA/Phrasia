@@ -4,14 +4,14 @@ using System.Security.Cryptography;
 
 namespace Phrasia;
 
-/// <summary>A keystream that is XORed over data in order (used for KeePass inner-stream protection and the ChaCha20 body cipher).</summary>
+/// <summary>A keystream that is XORed over data in order (used for KeePass inner-stream protection and the ChaCha20 body cipher)</summary>
 internal interface IKdbxKeyStream : IDisposable
 {
-    /// <summary>XORs the next <c>data.Length</c> keystream bytes into <paramref name="data"/> in place.</summary>
+    /// <summary>XORs the next <c>data.Length</c> keystream bytes into <paramref name="data"/> in place</summary>
     void Xor(Span<byte> data);
 }
 
-/// <summary>ChaCha20 (RFC 8439: 256-bit key, 96-bit nonce, 32-bit block counter) as a continuous keystream.</summary>
+/// <summary>ChaCha20 (RFC 8439: 256-bit key, 96-bit nonce, 32-bit block counter) as a continuous keystream</summary>
 internal sealed class KdbxChaCha20 : IKdbxKeyStream
 {
     private readonly uint[] _state = new uint[16];
@@ -19,7 +19,7 @@ internal sealed class KdbxChaCha20 : IKdbxKeyStream
     private readonly byte[] _block = new byte[64];
     private int _used = 64; // no keystream buffered yet
 
-    /// <summary>Creates the keystream; the block counter starts at <paramref name="counter"/> (0 for KeePass).</summary>
+    /// <summary>Creates the keystream; the block counter starts at <paramref name="counter"/> (0 for KeePass)</summary>
     public KdbxChaCha20(ReadOnlySpan<byte> key, ReadOnlySpan<byte> nonce, uint counter = 0)
     {
         if (key.Length != 32) throw new ArgumentException("ChaCha20 needs a 32-byte key.", nameof(key));
@@ -39,7 +39,7 @@ internal sealed class KdbxChaCha20 : IKdbxKeyStream
         }
     }
 
-    /// <summary>Computes the next 64-byte keystream block and advances the counter.</summary>
+    /// <summary>Computes the next 64-byte keystream block and advances the counter</summary>
     private void NextBlock()
     {
         Array.Copy(_state, _work, 16);
@@ -69,7 +69,7 @@ internal sealed class KdbxChaCha20 : IKdbxKeyStream
     }
 }
 
-/// <summary>Salsa20/20 (256-bit key, 64-bit nonce, 64-bit counter) – the inner-stream cipher of KDBX 3.x files.</summary>
+/// <summary>Salsa20/20 (256-bit key, 64-bit nonce, 64-bit counter) – the inner-stream cipher of KDBX 3.x files</summary>
 internal sealed class KdbxSalsa20 : IKdbxKeyStream
 {
     private readonly uint[] _state = new uint[16];

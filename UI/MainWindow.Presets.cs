@@ -4,20 +4,20 @@ using System.Windows.Controls;
 
 namespace Phrasia;
 
-/// <summary>Presets – saved generator settings and restoring the last-used settings at startup.</summary>
+/// <summary>Presets – saved generator settings and restoring the last-used settings at startup</summary>
 public partial class MainWindow
 {
-    /// <summary>Presets and all app settings – loaded before the window is built so the screen-capture
-    /// protection and timers are right from the first frame.</summary>
+    /// <summary>Presets and all app settings – loaded before the window is built so the screen-capture protection and timers are right from the first frame</summary>
     private PresetFile _presetFile = PresetStore.Load();
     private bool _suppressPresetSelection;
 
-    /// <summary>Loads presets and restores the last settings. Returns true if any were restored.</summary>
+    /// <summary>Loads presets and restores the last settings</summary>
     private bool InitPresets()
     {
         RefreshPresetCombo(null);
         Argon2Calibrator.TargetMs = _presetFile.UnlockTargetSeconds * 1000.0; // clamped to 1–10 s
         ApplySettings(); // timers, screen-capture protection, thresholds, logging
+        RestartPendingRemovalCountdown();
         if (_presetFile.StartTab == "vault") MainTabs.SelectedItem = VaultTab;
 
         var last = _presetFile.Last;
@@ -28,7 +28,7 @@ public partial class MainWindow
         return true;
     }
 
-    /// <summary>Rebuilds the preset combo and optionally selects one.</summary>
+    /// <summary>Rebuilds the preset combo and optionally selects one</summary>
     private void RefreshPresetCombo(GeneratorPreset? select)
     {
         _suppressPresetSelection = true;
@@ -39,7 +39,7 @@ public partial class MainWindow
         UpdatePresetButtons();
     }
 
-    /// <summary>Enables/disables the save and delete buttons and updates the hint.</summary>
+    /// <summary>Enables/disables the save and delete buttons and updates the hint</summary>
     private void UpdatePresetButtons()
     {
         bool locked = RecommendedCheck.IsChecked == true;
@@ -51,7 +51,7 @@ public partial class MainWindow
             : $"{_presetFile.Presets.Count} saved preset{(_presetFile.Presets.Count == 1 ? "" : "s")}.";
     }
 
-    /// <summary>The current generator settings captured as a preset.</summary>
+    /// <summary>The current generator settings captured as a preset</summary>
     private GeneratorPreset CapturePreset(string name) => new()
     {
         Name = name,
@@ -71,7 +71,7 @@ public partial class MainWindow
         Variants = (int)VariantsSlider.Value
     };
 
-    /// <summary>Applies a preset to the controls (values are clamped to the allowed range).</summary>
+    /// <summary>Applies a preset to the controls (values are clamped to the allowed range)</summary>
     private void ApplyPreset(GeneratorPreset p, bool announce)
     {
         _applyingPreset = true;
@@ -112,7 +112,7 @@ public partial class MainWindow
             Math.Max(s.Minimum, Math.Min(s.Maximum, v));
     }
 
-    /// <summary>Applies the newly selected preset.</summary>
+    /// <summary>Applies the newly selected preset</summary>
     private void PresetCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressPresetSelection || !IsLoaded) return;
@@ -120,7 +120,7 @@ public partial class MainWindow
         UpdatePresetButtons();
     }
 
-    /// <summary>Prompts for a name and saves the current settings as a preset.</summary>
+    /// <summary>Prompts for a name and saves the current settings as a preset</summary>
     private void SavePreset_Click(object sender, RoutedEventArgs e)
     {
         string suggested = (PresetCombo.SelectedItem as GeneratorPreset)?.Name ?? "";
@@ -149,7 +149,7 @@ public partial class MainWindow
         ShowStatus($"Preset \"{name}\" saved ✓");
     }
 
-    /// <summary>Deletes the selected preset after confirmation.</summary>
+    /// <summary>Deletes the selected preset after confirmation</summary>
     private void DeletePreset_Click(object sender, RoutedEventArgs e)
     {
         if (PresetCombo.SelectedItem is not GeneratorPreset p) return;
@@ -164,7 +164,7 @@ public partial class MainWindow
         ShowStatus($"Preset \"{p.Name}\" deleted");
     }
 
-    /// <summary>Clears the preset selection on a manual change – it is no longer exactly that preset.</summary>
+    /// <summary>Clears the preset selection on a manual change – it is no longer exactly that preset</summary>
     private void ClearPresetSelectionAfterManualChange()
     {
         if (_applyingPreset || PresetCombo.SelectedItem is null) return;
@@ -174,7 +174,7 @@ public partial class MainWindow
         UpdatePresetButtons();
     }
 
-    /// <summary>Saves the current settings as the "last" settings – called when the window closes.</summary>
+    /// <summary>Saves the current settings as the "last" settings – called when the window closes</summary>
     private void SaveLastSettings()
     {
         bool recommended = RecommendedCheck.IsChecked == true;
@@ -186,6 +186,6 @@ public partial class MainWindow
         PresetStore.Save(_presetFile);
     }
 
-    /// <summary>Restores a settings snapshot without side effects (used by Recommended mode).</summary>
+    /// <summary>Restores a settings snapshot without side effects (used by Recommended mode)</summary>
     private void RestoreSnapshotSilently(SettingsSnapshot s) => RestoreSnapshot(s);
 }

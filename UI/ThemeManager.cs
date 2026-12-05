@@ -7,18 +7,13 @@ using Microsoft.Win32;
 
 namespace Phrasia;
 
-/// <summary>Color theme choice: follow Windows, or always light / dark.</summary>
+/// <summary>Color theme choice: follow Windows, or always light / dark</summary>
 internal enum ThemeMode { System, Light, Dark }
 
-/// <summary>
-/// Light / dark theme. All colors are application resources (looked up with DynamicResource), so switching replaces
-/// the brushes in <see cref="Application.Resources"/> and every open window updates immediately. In "System" mode the
-/// app follows the Windows setting "Choose your app mode" and reacts when it changes. Title bars are switched to dark
-/// through DWM (Windows 10 2004+ / Windows 11).
-/// </summary>
+/// <summary>Light / dark theme</summary>
 internal static class ThemeManager
 {
-    /// <summary>Every themed brush: key → (light, dark).</summary>
+    /// <summary>Every themed brush: key → (light, dark)</summary>
     private static readonly (string Key, string Light, string Dark)[] Palette =
     [
         ("AccentBrush",          "#6D4AFF", "#8B70FF"),
@@ -70,18 +65,18 @@ internal static class ThemeManager
         ("SymbolBrush",          "#E11D48", "#FF6B8A")
     ];
 
-    /// <summary>The chosen mode (System follows Windows).</summary>
+    /// <summary>The chosen mode (System follows Windows)</summary>
     public static ThemeMode Mode { get; private set; } = ThemeMode.System;
 
-    /// <summary>True when the dark palette is active.</summary>
+    /// <summary>True when the dark palette is active</summary>
     public static bool IsDark { get; private set; }
 
-    /// <summary>Raised after the palette changed, for colors set from code.</summary>
+    /// <summary>Raised after the palette changed, for colors set from code</summary>
     public static event Action? Changed;
 
     private static bool _hooked;
 
-    /// <summary>Parses the stored setting ("system", "light", "dark").</summary>
+    /// <summary>Parses the stored setting ("system", "light", "dark")</summary>
     public static ThemeMode Parse(string? value) => value?.Trim().ToLowerInvariant() switch
     {
         "light" => ThemeMode.Light,
@@ -89,14 +84,14 @@ internal static class ThemeManager
         _ => ThemeMode.System
     };
 
-    /// <summary>The value stored in the settings file.</summary>
+    /// <summary>The value stored in the settings file</summary>
     public static string ToSetting(ThemeMode mode) => mode.ToString().ToLowerInvariant();
 
-    /// <summary>Themed brush by key (falls back to the light palette value if the key is missing).</summary>
+    /// <summary>Themed brush by key (falls back to the light palette value if the key is missing)</summary>
     public static Brush Brush(string key) =>
         Application.Current?.Resources[key] as Brush ?? Create(Palette.First(p => p.Key == key).Light);
 
-    /// <summary>Applies a mode: replaces the brushes, switches title bars, notifies listeners.</summary>
+    /// <summary>Applies a mode: replaces the brushes, switches title bars, notifies listeners</summary>
     public static void Apply(ThemeMode mode)
     {
         Mode = mode;
@@ -125,11 +120,7 @@ internal static class ThemeManager
         Changed?.Invoke();
     }
 
-    /// <summary>
-    /// WPF's built-in control styles (TabControl, ListBox, Label, menus, hyperlinks…) take their colors from the
-    /// SystemColors keys, not from inherited values – which is why some text stayed black in dark mode. Redirecting
-    /// those keys to the theme makes every control follow it, including ones without a custom style.
-    /// </summary>
+    /// <summary>WPF's built-in control styles (TabControl, ListBox, Label, menus, hyperlinks…) take their colors from the SystemColors keys, not from inherited values – which is why some text stayed black in dark mode</summary>
     private static void MapSystemColors(ResourceDictionary r)
     {
         var text = (Brush)r["TextBrush"];
@@ -152,7 +143,7 @@ internal static class ThemeManager
         r[SystemColors.ControlDarkBrushKey] = (Brush)r["LineHoverBrush"];
     }
 
-    /// <summary>Windows "Choose your app mode": AppsUseLightTheme = 0 means dark.</summary>
+    /// <summary>Windows "Choose your app mode": AppsUseLightTheme = 0 means dark</summary>
     private static bool WindowsUsesDarkApps()
     {
         try
@@ -166,7 +157,7 @@ internal static class ThemeManager
         }
     }
 
-    /// <summary>In System mode, follows a change of the Windows app mode.</summary>
+    /// <summary>In System mode, follows a change of the Windows app mode</summary>
     private static void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
     {
         if (Mode != ThemeMode.System || e.Category is not (UserPreferenceCategory.General or UserPreferenceCategory.Color)) return;
@@ -176,7 +167,7 @@ internal static class ThemeManager
         });
     }
 
-    /// <summary>Dark or light title bar (DWMWA_USE_IMMERSIVE_DARK_MODE; attribute 19 on early Windows 10 builds).</summary>
+    /// <summary>Dark or light title bar (DWMWA_USE_IMMERSIVE_DARK_MODE; attribute 19 on early Windows 10 builds)</summary>
     private static void ApplyTitleBar(Window window)
     {
         var hwnd = new WindowInteropHelper(window).Handle;
@@ -186,7 +177,7 @@ internal static class ThemeManager
             DwmSetWindowAttribute(hwnd, 19, ref on, sizeof(int));
     }
 
-    /// <summary>Frozen brush from a #RRGGBB string.</summary>
+    /// <summary>Frozen brush from a #RRGGBB string</summary>
     private static SolidColorBrush Create(string hex)
     {
         var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));

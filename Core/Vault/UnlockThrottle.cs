@@ -8,21 +8,7 @@ using System.Text.Json.Serialization;
 using Microsoft.Win32;
 
 namespace Phrasia;
-/// <summary>
-/// Throttle against guessing the master password through the app.
-///
-/// Rules: the 1st wrong attempt has no wait, then 30 s, and each further attempt triples the wait
-/// (30 s → 1.5 min → 4.5 min → … → max 7 days).
-///
-/// Clock-independent: the wait is NOT computed from the date/time but counted down by a monotonic
-/// timer (Stopwatch) only while the app runs. The remaining time is checkpointed, so a restart or a
-/// system-clock change does not shorten it.
-///
-/// Tamper resistance: the state is stored in two places (a file + the HKCU registry). The registry
-/// value is DPAPI-protected. The *.guard file is AES-256-GCM encrypted with a random key (stored in
-/// the registry, DPAPI-protected) and padded to a fixed size – externally 284 random bytes with no
-/// recognizable DPAPI header. A corrupted/altered record, or deleting just one of the two, counts as tampering.
-/// </summary>
+/// <summary>Throttle against guessing the master password through the app</summary>
 public sealed class UnlockThrottle
 {
     public const int FreeAttempts = 2;          // the 1st wrong attempt has no wait, waiting starts from the 2nd
@@ -45,13 +31,13 @@ public sealed class UnlockThrottle
     private readonly byte[] _entropy;
 
     private double _remainingAtCheckpoint;   // sekundy
-    private long _checkpointTimestamp;       // Stopwatch.GetTimestamp() – monotonic time
+    private long _checkpointTimestamp;       // Stopwatch.GetTimestamp()
     private long _lastSaveTimestamp;
 
     public int FailedAttempts { get; private set; }
     public bool TamperDetected { get; private set; }
 
-    /// <summary>Loads (or initializes) the throttle state for a vault, detecting tampering.</summary>
+    /// <summary>Loads (or initializes) the throttle state for a vault, detecting tampering</summary>
     public UnlockThrottle(string vaultPath)
     {
         _filePath = vaultPath + ".guard";
@@ -65,13 +51,13 @@ public sealed class UnlockThrottle
         _lastSaveTimestamp = Stopwatch.GetTimestamp();
     }
 
-    /// <summary>The wait time after a given number of failed attempts (0 while within the free attempts).</summary>
+    /// <summary>The wait time after a given number of failed attempts (0 while within the free attempts)</summary>
     public static TimeSpan DelayFor(int failures) => failures < FreeAttempts
         ? TimeSpan.Zero
         : TimeSpan.FromSeconds(Math.Min(MaxDelay.TotalSeconds,
             BaseDelaySeconds * Math.Pow(Growth, failures - FreeAttempts)));
 
-    /// <summary>The remaining wait before another unlock attempt is allowed.</summary>
+    /// <summary>The remaining wait before another unlock attempt is allowed</summary>
     public TimeSpan RemainingLockout
     {
         get
@@ -81,10 +67,10 @@ public sealed class UnlockThrottle
         }
     }
 
-    /// <summary>How many more attempts are allowed before waiting begins.</summary>
+    /// <summary>How many more attempts are allowed before waiting begins</summary>
     public int AttemptsBeforeDelay => Math.Max(0, FreeAttempts - FailedAttempts);
 
-    /// <summary>Records a failed unlock attempt and extends the wait.</summary>
+    /// <summary>Records a failed unlock attempt and extends the wait</summary>
     public void RegisterFailure()
     {
         FailedAttempts++;
@@ -92,32 +78,32 @@ public sealed class UnlockThrottle
         Save();
     }
 
-    /// <summary>Clears the failure count and wait after a successful unlock (keeps the record present).</summary>
+    /// <summary>Clears the failure count and wait after a successful unlock (keeps the record present)</summary>
     public void Reset()
     {
         FailedAttempts = 0;
         TamperDetected = false;
         SetRemaining(0);
-        Save(); // not deleted – a missing record could be abused
+        Save(); // not deleted
     }
 
-    /// <summary>Saves the "served" time. Call periodically during the wait and on app close.</summary>
-    /// <summary>Persists the currently served-down wait time.</summary>
+    /// <summary>Saves the "served" time</summary>
+    /// <summary>Persists the currently served-down wait time</summary>
     public void Checkpoint()
     {
         SetRemaining(RemainingLockout.TotalSeconds);
         Save();
     }
 
-    /// <summary>Checkpoints the state if the checkpoint interval has elapsed.</summary>
+    /// <summary>Checkpoints the state if the checkpoint interval has elapsed</summary>
     public void CheckpointIfDue()
     {
         if (Stopwatch.GetElapsedTime(_lastSaveTimestamp) >= CheckpointInterval) Checkpoint();
     }
 
-    // ---------------- internal ----------------
+    // Internal
 
-    /// <summary>Sets the remaining wait (clamped to the maximum) and resets the monotonic reference point.</summary>
+    /// <summary>Sets the remaining wait (clamped to the maximum) and resets the monotonic reference point</summary>
     private void SetRemaining(double seconds)
     {
         if (double.IsNaN(seconds) || seconds < 0) seconds = 0;
@@ -125,7 +111,7 @@ public sealed class UnlockThrottle
         _checkpointTimestamp = Stopwatch.GetTimestamp();
     }
 
-    /// <summary>Reads the throttle state from the file and registry and flags tampering if they disagree or are missing.</summary>
+    /// <summary>Reads the throttle state from the file and registry and flags tampering if they disagree or are missing</summary>
     private void Load()
     {
         var file = ReadStore(() => File.Exists(_filePath) ? File.ReadAllBytes(_filePath) : null, UnprotectFile);
@@ -150,7 +136,7 @@ public sealed class UnlockThrottle
         }
     }
 
-    /// <summary>Writes the throttle state to both the registry (DPAPI) and the encrypted *.guard file.</summary>
+    /// <summary>Writes the throttle state to both the registry (DPAPI) and the encrypted *.guard file</summary>
     private void Save()
     {
         _lastSaveTimestamp = Stopwatch.GetTimestamp();
@@ -166,15 +152,15 @@ public sealed class UnlockThrottle
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
-    /// <summary>DPAPI-protects data with this vaults entropy (CurrentUser).</summary>
+    /// <summary>DPAPI-protects data with this vaults entropy (CurrentUser)</summary>
     private byte[] ProtectDpapi(byte[] data) =>
         ProtectedData.Protect(data, _entropy, DataProtectionScope.CurrentUser);
 
-    /// <summary>DPAPI-unprotects data with this vaults entropy (CurrentUser).</summary>
+    /// <summary>DPAPI-unprotects data with this vaults entropy (CurrentUser)</summary>
     private byte[] UnprotectDpapi(byte[] blob) =>
         ProtectedData.Unprotect(blob, _entropy, DataProtectionScope.CurrentUser);
 
-    /// <summary>Layout: [nonce 12][AES-GCM(len 2 B + JSON + random padding to 256 B)][tag 16].</summary>
+    /// <summary>Layout: [nonce 12][AES-GCM(len 2 B + JSON + random padding to 256 B)][tag 16]</summary>
     private byte[] ProtectFile(State state)
     {
         var json = JsonSerializer.SerializeToUtf8Bytes(state);
@@ -190,11 +176,11 @@ public sealed class UnlockThrottle
         return output;
     }
 
-    /// <summary>Decrypts and parses the *.guard file state (AES-256-GCM).</summary>
+    /// <summary>Decrypts and parses the *.guard file state (AES-256-GCM)</summary>
     private byte[] UnprotectFile(byte[] blob)
     {
         if (blob.Length != GuardFileSize)
-            return UnprotectDpapi(blob); // file from an older version (plain DPAPI) – converted on the next save
+            return UnprotectDpapi(blob); // file from an older version (plain DPAPI)
 
         var plain = new byte[GuardPlainSize];
         using (var aes = new AesGcm(_guardKey, 16))
@@ -205,7 +191,7 @@ public sealed class UnlockThrottle
         return plain.AsSpan(2, len).ToArray();
     }
 
-    /// <summary>Random 256-bit key for the *.guard file, stored in the registry protected by DPAPI.</summary>
+    /// <summary>Random 256-bit key for the *.guard file, stored in the registry protected by DPAPI</summary>
     private byte[] LoadOrCreateGuardKey()
     {
         try
@@ -227,7 +213,7 @@ public sealed class UnlockThrottle
         return SHA256.HashData(_entropy);
     }
 
-    /// <summary>Reads one state store, reporting whether it was present and whether it parsed.</summary>
+    /// <summary>Reads one state store, reporting whether it was present and whether it parsed</summary>
     private (bool Present, State? State) ReadStore(Func<byte[]?> read, Func<byte[], byte[]> unprotect)
     {
         byte[]? blob;
@@ -252,14 +238,14 @@ public sealed class UnlockThrottle
         }
     }
 
-    /// <summary>Reads a binary value from the apps HKCU registry key (null if missing).</summary>
+    /// <summary>Reads a binary value from the apps HKCU registry key (null if missing)</summary>
     private static byte[]? ReadRegistry(string valueName)
     {
         using var key = Registry.CurrentUser.OpenSubKey(RegistryKeyPath);
         return key?.GetValue(valueName) as byte[];
     }
 
-    /// <summary>Writes a binary value to the apps HKCU registry key; returns false if the registry is unavailable.</summary>
+    /// <summary>Writes a binary value to the apps HKCU registry key; returns false if the registry is unavailable</summary>
     private static bool WriteRegistry(string valueName, byte[] blob)
     {
         try
@@ -274,7 +260,7 @@ public sealed class UnlockThrottle
         }
     }
 
-    /// <summary>Serialized throttle state (failure count and remaining wait).</summary>
+    /// <summary>Serialized throttle state (failure count and remaining wait)</summary>
     private sealed class State
     {
         public int Failed { get; set; }

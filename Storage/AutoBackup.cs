@@ -4,30 +4,22 @@ using System.Security.Cryptography;
 
 namespace Phrasia;
 
-/// <summary>
-/// Automatic backups of the encrypted vault file (Settings › Backups). A backup is an exact copy of vault.pgv –
-/// still encrypted with the master password and PIM that were valid when it was made – so it can be restored
-/// with "Restore from backup" or merged with "Import items from backup". Only the newest N copies are kept.
-/// </summary>
+/// <summary>Automatic backups of the encrypted vault file (Settings -> Backups)</summary>
 public static class AutoBackup
 {
     private const string Prefix = "vault-auto-";
     private const string Extension = ".pgv";
     private const string StampFormat = "yyyyMMdd-HHmmss";
 
-    /// <summary>Default folder: "Backups" next to the vault file.</summary>
+    /// <summary>Default folder: "Backups" next to the vault file</summary>
     public static string DefaultFolder =>
         Path.Combine(Path.GetDirectoryName(Vault.DefaultPath)!, "Backups");
 
-    /// <summary>The folder in use (the custom one, or the default).</summary>
+    /// <summary>The folder in use (the custom one, or the default)</summary>
     public static string FolderFor(PresetFile settings) =>
         string.IsNullOrWhiteSpace(settings.AutoBackupFolder) ? DefaultFolder : settings.AutoBackupFolder;
 
-    /// <summary>
-    /// Makes a backup if automatic backups are on and one is due: in daily mode when no backup exists from today,
-    /// otherwise whenever the vault differs from the newest backup. Then deletes the oldest copies above the limit.
-    /// Returns the new backup path, or null when none was needed.
-    /// </summary>
+    /// <summary>Makes a backup if automatic backups are on and one is due: in daily mode when no backup exists from today, otherwise whenever the vault differs from the newest backup</summary>
     public static string? RunIfDue(string vaultPath, PresetFile settings, DateTime? now = null)
     {
         if (settings.AutoBackupCount <= 0 || !File.Exists(vaultPath)) return null;
@@ -53,7 +45,7 @@ public static class AutoBackup
         return path;
     }
 
-    /// <summary>Deletes the oldest automatic backups so that at most <paramref name="keep"/> remain.</summary>
+    /// <summary>Deletes the oldest automatic backups so that at most <paramref name="keep"/> remain</summary>
     public static int Prune(string folder, int keep)
     {
         if (keep <= 0 || !Directory.Exists(folder)) return 0;
@@ -66,7 +58,7 @@ public static class AutoBackup
         return deleted;
     }
 
-    /// <summary>Automatic backups in the folder, newest first (only files named by Phrasia are touched).</summary>
+    /// <summary>Automatic backups in the folder, newest first (only files named by Phrasia are touched)</summary>
     public static List<(string Path, DateTime Time)> List(string folder)
     {
         if (!Directory.Exists(folder)) return new();
@@ -80,7 +72,7 @@ public static class AutoBackup
         return result.OrderByDescending(x => x.Item2).ToList();
     }
 
-    /// <summary>True if both files have identical bytes (compared by SHA-256).</summary>
+    /// <summary>True if both files have identical bytes (compared by SHA-256)</summary>
     private static bool SameContent(string a, string b)
     {
         var fa = new FileInfo(a);

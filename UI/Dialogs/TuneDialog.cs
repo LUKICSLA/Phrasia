@@ -4,10 +4,7 @@ using System.Windows.Media;
 
 namespace Phrasia;
 
-/// <summary>
-/// "Tune to this PC" dialog: pick the target unlock time (1–10 s) or Maximum, confirmed by the master password.
-/// Longer time = more Argon2id memory/passes = slower guessing for an attacker.
-/// </summary>
+/// <summary>"Tune to this PC" dialog: pick the target unlock time (1–10 s) or Maximum, confirmed by the master password</summary>
 internal sealed class TuneDialog : Window
 {
     private readonly PasswordBox _box = new()
@@ -17,16 +14,16 @@ internal sealed class TuneDialog : Window
     private readonly ComboBox _target = new() { Margin = new Thickness(0, 6, 0, 0) };
     private readonly TextBlock _hint = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0), Opacity = 0.75, FontSize = 12 };
 
-    /// <summary>The master password entered for confirmation.</summary>
+    /// <summary>The master password entered for confirmation</summary>
     public string Password => _box.Password;
-    /// <summary>Selected combo tag: -1 = maximum, otherwise the target seconds.</summary>
+    /// <summary>Selected combo tag: -1 = maximum, otherwise the target seconds</summary>
     private int SelectedTag => (_target.SelectedItem as ComboBoxItem)?.Tag is int s ? s : 1;
-    /// <summary>True when the "Maximum (hardest this PC allows)" option is selected.</summary>
+    /// <summary>True when the "Maximum (hardest this PC allows)" option is selected</summary>
     public bool Maximum => SelectedTag == -1;
-    /// <summary>Target unlock time in seconds (10 when Maximum is chosen).</summary>
+    /// <summary>Target unlock time in seconds (10 when Maximum is chosen)</summary>
     public int TargetSeconds => Maximum ? 10 : SelectedTag;
 
-    /// <summary>Builds the dialog with the time choices plus a Maximum option, preselecting the current setting.</summary>
+    /// <summary>Builds the dialog with the time choices plus a Maximum option, preselecting the current setting</summary>
     public TuneDialog(Window owner, string currentKdf, int currentTargetSeconds)
     {
         Owner = owner;
@@ -85,7 +82,7 @@ internal sealed class TuneDialog : Window
         Loaded += (_, _) => _box.Focus();
     }
 
-    /// <summary>Updates the explanatory hint to match the selected unlock time (or Maximum).</summary>
+    /// <summary>Updates the explanatory hint to match the selected unlock time (or Maximum)</summary>
     private void UpdateHint() => _hint.Text = Maximum
         ? "Uses the most memory, passes and threads this computer allows, ignoring the time target. " +
           "Choose this if even 10 s is too fast here. Unlocking may take many seconds — and much longer on a slower PC."

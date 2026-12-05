@@ -7,12 +7,7 @@ using System.Windows.Shapes;
 
 namespace Phrasia;
 
-/// <summary>
-/// VeraCrypt-style "move the mouse" dialog: collects user entropy into <see cref="EntropyPool"/> before a critical
-/// operation (new vault, master-password change, re-tuning, device-key export, suggested master password).
-/// The pad draws a fading trail of the pointer; a gradient bar shows progress towards <see cref="EntropyPool.TargetBits"/>.
-/// The movement is mixed with the Windows random generator – it never replaces it. Pool content is never displayed.
-/// </summary>
+/// <summary>VeraCrypt-style "move the mouse" dialog: collects user entropy into <see cref="EntropyPool"/> before a critical operation (new vault, master-password change, re-tuning, device-key export, suggested master password)</summary>
 internal sealed class EntropyDialog : Window
 {
     private const int TrailLength = 90;            // line segments kept in the trail
@@ -31,14 +26,14 @@ internal sealed class EntropyDialog : Window
     private int _samples;
     private bool _hintHidden, _completed;
 
-    /// <summary>Makes sure fresh user entropy has been collected; shows the dialog only when it has not. Returns false if the user cancelled.</summary>
+    /// <summary>Makes sure fresh user entropy has been collected; shows the dialog only when it has not</summary>
     public static bool EnsureFresh(Window owner, string purpose)
     {
         if (EntropyPool.IsFresh) return true;
         return new EntropyDialog(owner, purpose).ShowDialog() == true;
     }
 
-    /// <summary>Builds the dialog: header, drawing pad with trail, progress, statistics, privacy note and buttons.</summary>
+    /// <summary>Builds the dialog: header, drawing pad with trail, progress, statistics, privacy note and buttons</summary>
     private EntropyDialog(Window owner, string purpose)
     {
         Owner = owner;
@@ -59,7 +54,7 @@ internal sealed class EntropyDialog : Window
 
         var root = new StackPanel { Margin = new Thickness(24, 22, 24, 20), Width = 500 };
 
-        // ---- header: gradient badge + title + purpose ----
+        // Header: gradient badge + title + purpose
         var header = new DockPanel();
         var badge = new Border
         {
@@ -83,7 +78,7 @@ internal sealed class EntropyDialog : Window
         header.Children.Add(titles);
         root.Children.Add(header);
 
-        // ---- drawing pad: dotted surface, fading trail, pulsing hint ----
+        // Drawing pad: dotted surface, fading trail, pulsing hint
         _hint = BuildHint(iconFont);
         var padGrid = new Grid();
         padGrid.Children.Add(_pad);
@@ -95,7 +90,7 @@ internal sealed class EntropyDialog : Window
             Child = new Border { CornerRadius = new CornerRadius(11), Background = DotGrid(), Child = padGrid }
         });
 
-        // ---- progress: percent + gradient bar ----
+        // Progress: percent + gradient bar
         var progressRow = new DockPanel { Margin = new Thickness(0, 16, 0, 0) };
         _percent.Margin = new Thickness(14, 0, 0, 0);
         _percent.MinWidth = 64;
@@ -119,7 +114,7 @@ internal sealed class EntropyDialog : Window
         statsRow.Children.Add(_stats);
         root.Children.Add(statsRow);
 
-        // ---- privacy note ----
+        // Privacy note
         var note = new DockPanel { Margin = new Thickness(0, 14, 0, 0) };
         var lockIcon = new TextBlock
         {
@@ -136,7 +131,7 @@ internal sealed class EntropyDialog : Window
         });
         root.Children.Add(note);
 
-        // ---- buttons ----
+        // Buttons
         _continue = new Button
         {
             Content = "Continue", IsDefault = true, IsEnabled = false, MinWidth = 110, Margin = new Thickness(0, 18, 8, 0),
@@ -159,7 +154,7 @@ internal sealed class EntropyDialog : Window
         Update(animate: false);
     }
 
-    /// <summary>Centered hint over the pad: pulsing mouse icon and instructions; fades out on the first movement.</summary>
+    /// <summary>Centered hint over the pad: pulsing mouse icon and instructions; fades out on the first movement</summary>
     private FrameworkElement BuildHint(FontFamily iconFont)
     {
         var icon = new TextBlock
@@ -191,7 +186,7 @@ internal sealed class EntropyDialog : Window
         return panel;
     }
 
-    /// <summary>Feeds the pointer position (screen pixels) into the pool, extends the trail and refreshes the progress.</summary>
+    /// <summary>Feeds the pointer position (screen pixels) into the pool, extends the trail and refreshes the progress</summary>
     private void OnMouseMove(object sender, MouseEventArgs e)
     {
         var screen = PointToScreen(e.GetPosition(this));
@@ -214,7 +209,7 @@ internal sealed class EntropyDialog : Window
         Update(animate: true);
     }
 
-    /// <summary>Adds one trail segment; older segments fade out and get thinner, the oldest is removed.</summary>
+    /// <summary>Adds one trail segment; older segments fade out and get thinner, the oldest is removed</summary>
     private void AddSegment(Point from, Point to)
     {
         var line = new Line
@@ -237,7 +232,7 @@ internal sealed class EntropyDialog : Window
         }
     }
 
-    /// <summary>Updates the bar, percentage and statistics; enables Continue once enough entropy is collected.</summary>
+    /// <summary>Updates the bar, percentage and statistics; enables Continue once enough entropy is collected</summary>
     private void Update(bool animate)
     {
         int bits = EntropyPool.CreditedBits;
@@ -267,7 +262,7 @@ internal sealed class EntropyDialog : Window
         }
     }
 
-    /// <summary>Subtle dotted background for the pad.</summary>
+    /// <summary>Subtle dotted background for the pad</summary>
     private static Brush DotGrid()
     {
         var dot = new GeometryDrawing(Res("LineBrush"), null, new EllipseGeometry(new Point(2, 2), 1.2, 1.2));
@@ -279,6 +274,6 @@ internal sealed class EntropyDialog : Window
         };
     }
 
-    /// <summary>App brush by key.</summary>
+    /// <summary>App brush by key</summary>
     private static Brush Res(string key) => (Brush)Application.Current.Resources[key];
 }

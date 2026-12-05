@@ -9,32 +9,23 @@ using Konscious.Security.Cryptography;
 
 namespace Phrasia;
 
-/// <summary>The password / key file does not open the KeePass database (or the file is damaged at the very start).</summary>
+/// <summary>The password / key file does not open the KeePass database (or the file is damaged at the very start)</summary>
 public sealed class KeePassWrongKeyException : Exception
 {
     public KeePassWrongKeyException()
         : base("The password or key file is wrong for this KeePass database.") { }
 }
 
-/// <summary>
-/// Read-only decoder of KeePass 2 databases (.kdbx), written from the public KDBX specification:
-///  - KDBX 3.1 and KDBX 4.0 / 4.1,
-///  - key derivation AES-KDF, Argon2d, Argon2id,
-///  - outer cipher AES-256-CBC or ChaCha20 (Twofish is a KeePass plugin and is not supported),
-///  - inner-stream protection Salsa20 (3.x) or ChaCha20 (4.x),
-///  - composite key: password and/or key file (XML 1.0 / 2.0, 32-byte binary, 64-hex, or any file hashed).
-/// The result is the decrypted XML document with every protected value already decrypted in place.
-/// Nothing is ever written back – Phrasia only imports from KeePass.
-/// </summary>
+/// <summary>Read-only decoder of KeePass 2 databases (.kdbx), written from the public KDBX specification: - KDBX 3.1 and KDBX 4.0 / 4.1, - key derivation AES-KDF, Argon2d, Argon2id, - outer cipher AES-256-CBC or ChaCha20 (Twofish is a KeePass plugin and is not supported), - inner-stream protection Salsa20 (3.x) or ChaCha20 (4.x), - composite key: password and/or key file (XML 1.0 / 2.0, 32-byte binary, 64-hex, or any file hashed)</summary>
 internal static class KdbxReader
 {
     private const uint Signature1 = 0x9AA2D903, Signature2 = 0xB54BFB67, SignatureKdb1 = 0xB54BFB65;
 
-    /// <summary>Largest database accepted (encrypted file and decompressed XML) – protects against decompression bombs.</summary>
+    /// <summary>Largest database accepted (encrypted file and decompressed XML) – protects against decompression bombs</summary>
     internal const long MaxFileBytes = 512L * 1024 * 1024;
     internal const long MaxXmlBytes = 1024L * 1024 * 1024;
 
-    /// <summary>Largest Argon2 memory cost accepted from a file (KeePass allows absurd values; this keeps the app alive).</summary>
+    /// <summary>Largest Argon2 memory cost accepted from a file (KeePass allows absurd values; this keeps the app alive)</summary>
     internal const ulong MaxArgon2MemoryBytes = 2UL * 1024 * 1024 * 1024;
 
     // KeePass UUIDs as stored in the file (RFC byte order – not .NET Guid byte order, so they are compared as bytes)
@@ -48,14 +39,14 @@ internal static class KdbxReader
 
     private static readonly byte[] Salsa20InnerNonce = [0xE8, 0x30, 0x09, 0x4B, 0x97, 0x20, 0x5D, 0x2A];
 
-    /// <summary>Summary of what the file contains besides the XML (for the import report).</summary>
+    /// <summary>Summary of what the file contains besides the XML (for the import report)</summary>
     internal sealed record KdbxInfo(int MajorVersion, int MinorVersion, string Kdf, string Cipher);
 
-    /// <summary>True if the bytes start with the KeePass 2 signature (used to sniff a file chosen with "All files").</summary>
+    /// <summary>True if the bytes start with the KeePass 2 signature (used to sniff a file chosen with "All files")</summary>
     public static bool LooksLikeKdbx(ReadOnlySpan<byte> start) =>
         start.Length >= 8 && BinaryPrimitives.ReadUInt32LittleEndian(start) == Signature1;
 
-    /// <summary>Builds the KeePass composite key: SHA-256 over SHA-256(password) ‖ key-file key (each only if present).</summary>
+    /// <summary>Builds the KeePass composite key: SHA-256 over SHA-256(password) ‖ key-file key (each only if present)</summary>
     public static byte[] CompositeKey(string? password, byte[]? keyFile)
     {
         if (password is null && keyFile is null)
@@ -78,7 +69,7 @@ internal static class KdbxReader
         finally { CryptographicOperations.ZeroMemory(buffer); }
     }
 
-    /// <summary>Turns a KeePass key file into its 32-byte key (XML 2.0 / 1.0, raw 32 bytes, 64 hex digits, otherwise SHA-256 of the file).</summary>
+    /// <summary>Turns a KeePass key file into its 32-byte key (XML 2.0 / 1.0, raw 32 bytes, 64 hex digits, otherwise SHA-256 of the file)</summary>
     internal static byte[] KeyFileKey(byte[] file)
     {
         if (file.Length == 0) throw new InvalidDataException("The key file is empty.");
@@ -96,7 +87,7 @@ internal static class KdbxReader
         return SHA256.HashData(file);
     }
 
-    /// <summary>Parses a KeePass XML key file (v1.0: base64 data; v2.0: hex data with a 4-byte SHA-256 check).</summary>
+    /// <summary>Parses a KeePass XML key file (v1.0: base64 data; v2.0: hex data with a 4-byte SHA-256 check)</summary>
     private static bool TryParseXmlKeyFile(byte[] file, out byte[] key)
     {
         key = [];
@@ -134,11 +125,11 @@ internal static class KdbxReader
         }
         catch (Exception ex) when (ex is XmlException or FormatException)
         {
-            return false; // not a valid XML key file – KeePass then hashes the whole file
+            return false; // not a valid XML key file
         }
     }
 
-    /// <summary>XML reader settings without DTDs or external resolution (the file comes from outside).</summary>
+    /// <summary>XML reader settings without DTDs or external resolution (the file comes from outside)</summary>
     internal static XmlReaderSettings SafeXmlSettings => new()
     {
         DtdProcessing = DtdProcessing.Prohibit,
@@ -148,9 +139,9 @@ internal static class KdbxReader
         MaxCharactersInDocument = MaxXmlBytes,
     };
 
-    /// <summary>Decrypts a .kdbx file with the composite key and returns its XML (protected values decrypted).</summary>
-    /// <exception cref="KeePassWrongKeyException">Wrong password / key file.</exception>
-    /// <exception cref="InvalidDataException">Not a KeePass 2 file, unsupported variant, or damaged.</exception>
+    /// <summary>Decrypts a .kdbx file with the composite key and returns its XML (protected values decrypted)</summary>
+    /// <exception cref="KeePassWrongKeyException">Wrong password / key file</exception>
+    /// <exception cref="InvalidDataException">Not a KeePass 2 file, unsupported variant, or damaged</exception>
     public static (XDocument Document, KdbxInfo Info) Read(byte[] file, byte[] compositeKey)
     {
         if (file.Length < 12) throw new InvalidDataException("The file is too short to be a KeePass database.");
@@ -170,7 +161,7 @@ internal static class KdbxReader
             throw new InvalidDataException($"KDBX version {major}.{minor} is not supported (supported: 3.1, 4.0, 4.1).");
         bool v4 = major >= 4;
 
-        // ---- outer header ----
+        // Outer header
         int pos = 12;
         var fields = new Dictionary<byte, byte[]>();
         while (true)
@@ -201,7 +192,7 @@ internal static class KdbxReader
         var masterSeed = Field(fields, 4, "master seed");
         var iv = Field(fields, 7, "encryption IV");
 
-        // ---- key derivation ----
+        // Key derivation
         byte[] transformed;
         string kdfName;
         if (v4)
@@ -246,7 +237,7 @@ internal static class KdbxReader
 
                 if (compression == 1) payload = Gunzip(payload);
 
-                // ---- inner header (KDBX 4) ----
+                // Inner header (KDBX 4)
                 int p = 0;
                 uint streamId = 0;
                 byte[]? streamKey = null;
@@ -303,7 +294,7 @@ internal static class KdbxReader
         }
     }
 
-    /// <summary>Parses XML bytes into a document with the safe reader settings.</summary>
+    /// <summary>Parses XML bytes into a document with the safe reader settings</summary>
     internal static XDocument ParseXml(byte[] xml)
     {
         try
@@ -317,7 +308,7 @@ internal static class KdbxReader
         }
     }
 
-    /// <summary>Decrypts every element marked Protected="True" (Value and Binary) in document order with the inner stream.</summary>
+    /// <summary>Decrypts every element marked Protected="True" (Value and Binary) in document order with the inner stream</summary>
     internal static void DecryptProtectedValues(XDocument doc, IKdbxKeyStream? inner)
     {
         foreach (var el in doc.Descendants())
@@ -336,7 +327,7 @@ internal static class KdbxReader
         }
     }
 
-    /// <summary>Inner random stream: 0 = none, 2 = Salsa20, 3 = ChaCha20 (1 = ArcFour variant, obsolete).</summary>
+    /// <summary>Inner random stream: 0 = none, 2 = Salsa20, 3 = ChaCha20 (1 = ArcFour variant, obsolete)</summary>
     private static IKdbxKeyStream? CreateInnerStream(uint id, byte[]? key)
     {
         switch (id)
@@ -357,9 +348,9 @@ internal static class KdbxReader
         }
     }
 
-    // ---------------- key derivation ----------------
+    // Key derivation
 
-    /// <summary>KDBX 4 key derivation from the variant dictionary (AES-KDF, Argon2d, Argon2id).</summary>
+    /// <summary>KDBX 4 key derivation from the variant dictionary (AES-KDF, Argon2d, Argon2id)</summary>
     private static (byte[] Key, string Name) DeriveKdbx4(Dictionary<string, byte[]> p, byte[] compositeKey)
     {
         if (!p.TryGetValue("$UUID", out var uuid) || uuid.Length != 16) throw Damaged();
@@ -401,16 +392,15 @@ internal static class KdbxReader
         finally { argon.Dispose(); }
     }
 
-    /// <summary>AES-KDF: encrypts the composite key with AES-256-ECB (key = seed) <paramref name="rounds"/> times, then SHA-256.</summary>
+    /// <summary>AES-KDF: encrypts the composite key with AES-256-ECB (key = seed) <paramref name="rounds"/> times, then SHA-256</summary>
     internal static byte[] AesKdf(byte[] compositeKey, byte[] seed, ulong rounds)
     {
         if (seed.Length != 32) throw Damaged();
         using var aes = Aes.Create();
         aes.Key = seed;
-        // ECB is required by the KeePass AES-KDF definition (KDBX 3.1 / 4) and is not used to encrypt data: each round
-        // encrypts the 32-byte composite key (a uniformly random SHA-256 output) under the database's random seed, and
-        // the result is hashed into the key. Deterministic output is the point of a KDF; any other mode would derive a
-        // different key and no KeePass database would open. (CodeQL cs/ecb-encryption: false positive.)
+        // ECB is required by the KeePass AES-KDF definition (KDBX 3.1 / 4) and is not used to encrypt data: each
+        // round encrypts the 32-byte composite key (a uniformly random SHA-256 output) under the database's random
+        // seed, and the result is hashed into the key
         aes.Mode = CipherMode.ECB; // codeql[cs/ecb-encryption]
         aes.Padding = PaddingMode.None;
         var buf = (byte[])compositeKey.Clone();
@@ -432,9 +422,9 @@ internal static class KdbxReader
         }
     }
 
-    // ---------------- body ----------------
+    // Body
 
-    /// <summary>Decrypts the body: AES-256-CBC (PKCS#7) or ChaCha20.</summary>
+    /// <summary>Decrypts the body: AES-256-CBC (PKCS#7) or ChaCha20</summary>
     private static byte[] Decrypt(byte[] cipher, byte[] key, byte[] iv, byte[] data, bool wrongKeyOnPadding)
     {
         if (cipher.AsSpan().SequenceEqual(CipherChaCha20))
@@ -459,7 +449,7 @@ internal static class KdbxReader
         }
     }
 
-    /// <summary>KDBX 4 HMAC block stream: [HMAC 32][size 4][data]…, ends with a size-0 block.</summary>
+    /// <summary>KDBX 4 HMAC block stream: [HMAC 32][size 4][data]…, ends with a size-0 block</summary>
     private static byte[] ReadHmacBlocks(byte[] file, int pos, byte[] hmacKey)
     {
         using var output = new MemoryStream();
@@ -491,7 +481,7 @@ internal static class KdbxReader
         return output.ToArray();
     }
 
-    /// <summary>HMAC key of one block: SHA-512(index ‖ HMAC base key).</summary>
+    /// <summary>HMAC key of one block: SHA-512(index ‖ HMAC base key)</summary>
     private static byte[] BlockKey(byte[] hmacKey, ulong index)
     {
         var buf = new byte[8 + hmacKey.Length];
@@ -501,7 +491,7 @@ internal static class KdbxReader
         finally { CryptographicOperations.ZeroMemory(buf); }
     }
 
-    /// <summary>KDBX 3 hashed block stream: [index 4][SHA-256 32][size 4][data]…, ends with a size-0 block.</summary>
+    /// <summary>KDBX 3 hashed block stream: [index 4][SHA-256 32][size 4][data]…, ends with a size-0 block</summary>
     private static byte[] ReadHashedBlocks(byte[] data, int pos)
     {
         using var output = new MemoryStream();
@@ -521,7 +511,7 @@ internal static class KdbxReader
         return output.ToArray();
     }
 
-    /// <summary>GZip decompression with a size limit.</summary>
+    /// <summary>GZip decompression with a size limit</summary>
     private static byte[] Gunzip(byte[] data)
     {
         using var output = new MemoryStream();
@@ -545,9 +535,9 @@ internal static class KdbxReader
         return output.ToArray();
     }
 
-    // ---------------- helpers ----------------
+    // Helpers
 
-    /// <summary>KDBX 4 VariantDictionary → name/raw value bytes.</summary>
+    /// <summary>KDBX 4 VariantDictionary → name/raw value bytes</summary>
     internal static Dictionary<string, byte[]> ReadVariantDictionary(byte[] data)
     {
         var result = new Dictionary<string, byte[]>(StringComparer.Ordinal);

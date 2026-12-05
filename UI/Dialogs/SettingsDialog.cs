@@ -7,7 +7,7 @@ using Microsoft.Win32;
 
 namespace Phrasia;
 
-/// <summary>The values edited in the Settings window (copied in, read back after Save).</summary>
+/// <summary>The values edited in the Settings window (copied in, read back after Save)</summary>
 internal sealed class SettingsValues
 {
     // security
@@ -36,6 +36,12 @@ internal sealed class SettingsValues
     public string? SkippedVersion { get; set; }
     public string LogLevel { get; set; } = "normal";
     public int LogKeepDays { get; set; } = AppSettings.DefaultLogKeepDays;
+    // advanced
+    public bool OverrideLimits { get; set; }
+    public DateTime? OverrideLimitsConsentedAt { get; set; }
+    public DateTime? OverrideLimitsRequestedAt { get; set; }
+    public DateTime? OverrideLimitsUntil { get; set; }
+    public int OverrideLimitsRequestedMinutes { get; set; } = AppSettings.DefaultOverrideMinutes;
 
     public static SettingsValues From(PresetFile f) => new()
     {
@@ -59,6 +65,11 @@ internal sealed class SettingsValues
         SkippedVersion = f.SkippedVersion,
         LogLevel = f.LogLevel,
         LogKeepDays = f.LogKeepDays,
+        OverrideLimits = f.OverrideLimits,
+        OverrideLimitsConsentedAt = f.OverrideLimitsConsentedAt,
+        OverrideLimitsRequestedAt = f.OverrideLimitsRequestedAt,
+        OverrideLimitsUntil = f.OverrideLimitsUntil,
+        OverrideLimitsRequestedMinutes = f.OverrideLimitsRequestedMinutes,
     };
 
     public void CopyTo(PresetFile f)
@@ -83,16 +94,16 @@ internal sealed class SettingsValues
         f.SkippedVersion = SkippedVersion;
         f.LogLevel = LogLevel;
         f.LogKeepDays = LogKeepDays;
+        f.OverrideLimits = OverrideLimits;
+        f.OverrideLimitsConsentedAt = OverrideLimits ? OverrideLimitsConsentedAt : null;
+        f.OverrideLimitsRequestedAt = OverrideLimits ? null : OverrideLimitsRequestedAt;
+        f.OverrideLimitsUntil = OverrideLimits ? OverrideLimitsUntil : null;
+        f.OverrideLimitsRequestedMinutes = OverrideLimitsRequestedMinutes;
         f.Normalize();
     }
 }
 
-/// <summary>
-/// The Settings window – the only place where app settings are changed. Categories on the left:
-/// Security, Privacy, Password health, Backups, General, Updates &amp; logs.
-/// Unlock strength (Argon2id time, PIM, device binding, master password) stays on the vault buttons, because
-/// changing it re-encrypts the vault and needs the master password.
-/// </summary>
+/// <summary>The Settings window – the only place where app settings are changed</summary>
 internal sealed class SettingsDialog : Window
 {
     // security
@@ -125,6 +136,15 @@ internal sealed class SettingsDialog : Window
     private readonly ComboBox _logLevel = Combo();
     private readonly ComboBox _logKeep = Combo();
     private readonly Button _deleteLogs = SmallButton("Delete all logs now");
+    // advanced
+    private readonly TextBlock _overrideState = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
+    private readonly StackPanel _overrideButtons = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+    private bool _overrideOn;
+    private DateTime? _consentedAt;
+    private DateTime? _requestedAt;
+    private DateTime? _untilAt;
+    private int _requestedMinutes = AppSettings.DefaultOverrideMinutes;
+    private readonly MainWindow _main;
 
     private readonly TextBlock _warning = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
     private readonly TextBlock _error = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
@@ -132,12 +152,13 @@ internal sealed class SettingsDialog : Window
     private readonly ListBox _nav = new() { Width = 170, BorderThickness = new Thickness(0), Background = Brushes.Transparent };
     private string? _skippedVersion;
 
-    /// <summary>The edited values (valid after the dialog returns true).</summary>
+    /// <summary>The edited values (valid after the dialog returns true)</summary>
     public SettingsValues Values { get; private set; }
 
     public SettingsDialog(MainWindow owner, SettingsValues current, string? initialSection = null)
     {
         Owner = owner;
+        _main = owner;
         Title = "Settings";
         Width = 800;
         Height = Math.Min(640, SystemParameters.WorkArea.Height - 60);
@@ -159,12 +180,13 @@ internal sealed class SettingsDialog : Window
 
         var sections = new (string Name, string Icon, FrameworkElement Page)[]
         {
-            ("Security", "", SecurityPage()),
-            ("Privacy", "", PrivacyPage()),
-            ("Password health", "", HealthPage()),
-            ("Backups", "", BackupPage()),
-            ("General", "", GeneralPage()),
-            ("Updates & logs", "", UpdatesPage()),
+            ("Security", "\uE72E", SecurityPage()),
+            ("Privacy", "\uE7B3", PrivacyPage()),
+            ("Password health", "\uE9D9", HealthPage()),
+            ("Backups", "\uE777", BackupPage()),
+            ("General", "\uE713", GeneralPage()),
+            ("Updates & logs", "\uE895", UpdatesPage()),
+            ("Advanced", "\uE7BA", AdvancedPage()),
         };
         foreach (var (name, icon, page) in sections)
         {
@@ -179,12 +201,20 @@ internal sealed class SettingsDialog : Window
         };
         _nav.SelectedIndex = Math.Max(0, Array.FindIndex(sections, s => s.Name == initialSection));
 
-        // ---- layout: navigation | page ; bottom: warning + buttons ----
+        // Layout: navigation | page ; bottom: warning + buttons
         var reset = new Button { Content = "Reset all to defaults", Style = (Style)Application.Current.Resources["GhostButton"] };
         reset.Click += (_, _) =>
         {
             var d = new SettingsValues { SkippedVersion = _skippedVersion };
             Load(d);
+        };
+        var help = new Button { Content = "Help", Style = (Style)Application.Current.Resources["GhostButton"], Margin = new Thickness(8, 0, 0, 0), ToolTip = "Explains every setting (F1)" };
+        help.Click += (_, _) => ShowSectionHelp(owner);
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != System.Windows.Input.Key.F1) return;
+            ShowSectionHelp(owner);
+            e.Handled = true;
         };
         var save = new Button { Content = "Save", IsDefault = true, MinWidth = 90, Margin = new Thickness(0, 0, 8, 0), Style = (Style)Application.Current.Resources["PrimaryButton"] };
         save.Click += (_, _) => Save();
@@ -192,9 +222,11 @@ internal sealed class SettingsDialog : Window
 
         var buttons = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 12, 0, 0) };
         DockPanel.SetDock(reset, Dock.Left);
+        DockPanel.SetDock(help, Dock.Left);
         DockPanel.SetDock(cancel, Dock.Right);
         DockPanel.SetDock(save, Dock.Right);
         buttons.Children.Add(reset);
+        buttons.Children.Add(help);
         buttons.Children.Add(cancel);
         buttons.Children.Add(save);
 
@@ -232,7 +264,15 @@ internal sealed class SettingsDialog : Window
         SourceInitialized += (_, _) => { if (owner.IsCaptureProtectionOn) MainWindow.ApplyCaptureProtection(this, true); };
     }
 
-    // ---------------- pages ----------------
+    /// <summary>Opens the Settings help topic at the category shown on the left</summary>
+    private void ShowSectionHelp(MainWindow owner)
+    {
+        string section = _nav.SelectedItem is ListBoxItem { Content: StackPanel row } && row.Children.Count > 1 && row.Children[1] is TextBlock tb
+            ? tb.Text : "";
+        owner.ShowHelp("settings" + (section.Length > 0 ? "#" + HelpRenderer.Slug(section) : ""));
+    }
+
+    // Pages
 
     private FrameworkElement SecurityPage() => Page("Security",
         Section("VAULT", first: true),
@@ -245,7 +285,7 @@ internal sealed class SettingsDialog : Window
         _clearClipboardOnLock,
         Section("UNLOCKING"),
         HintBlock("The unlock time (Argon2id strength), PIM, device binding and master password re-encrypt the vault, so they are " +
-                  "changed with the buttons in the unlocked vault (Tune to this PC…, Change master password…)."));
+                  "changed with the buttons in the unlocked vault (Tune to this PC…, Change password / PIM…)."));
 
     private FrameworkElement PrivacyPage() => Page("Privacy",
         Section("SCREEN", first: true),
@@ -329,7 +369,136 @@ internal sealed class SettingsDialog : Window
             _deleteLogs);
     }
 
-    // ---------------- values ----------------
+    private FrameworkElement AdvancedPage() => Page("Advanced",
+        Section("SAFETY LIMITS", first: true),
+        HintBlock("Phrasia normally refuses a master password or export password shorter than " +
+                  $"{MasterPasswordPolicy.MinLength} characters or weaker than {MasterPasswordPolicy.MinBits:F0} bits, and keeps the " +
+                  "auto-lock and clipboard clearing within safe limits. If you know what you are doing, you can turn these limits off – " +
+                  "Phrasia will still show how strong a password is and warn you, but will no longer stop you."),
+        _overrideState,
+        _overrideButtons,
+        Section("HOW TO REMOVE THEM"),
+        HintBlock($"1.  Read the risks, confirm every point, answer three check questions, enter your master password and PIM, type a code.\n" +
+                  $"2.  Click Save – a banner in the main window counts down {AppSettings.OverrideCountdownMinutes} minutes; you can still cancel.\n" +
+                  $"3.  When the countdown ends, the limits are off – but only for the time you chose " +
+                  $"({AppSettings.DurationText(AppSettings.OverrideDurationChoices[0])} to {AppSettings.DurationText(AppSettings.MaxOverrideMinutes)}). " +
+                  "Then they come back on by themselves; to keep them off longer, use Extend… in the banner (master password, PIM and a code again).\n" +
+                  "If a vault exists, it must be unlocked."),
+        Section("WHAT IT CHANGES"),
+        HintBlock("•  Master password and export password (.phrx): any length and strength is accepted.\n" +
+                  "•  Auto-lock and clipboard clearing: the choice “Never” becomes available."),
+        Section("WHAT IT NEVER CHANGES"),
+        HintBlock("•  The waits after wrong passwords, the encryption and key-derivation strength, the PIM and the device binding.\n" +
+                  "•  Locking when Windows locks, signs out or sleeps.\n" +
+                  "These protect your vault from other people, so no setting can turn them off."));
+
+    /// <summary>Removing the limits needs a vault that is unlocked (if one exists), so the master password can be checked</summary>
+    private bool VaultReadyForConsent()
+    {
+        if (_main.VaultStateForConsent != ConsentVaultState.Locked) return true;
+        AppMessageBox.Show(this,
+            "Unlock the vault first.\n\nRemoving the safety limits needs your master password and PIM, so it is only possible " +
+            "while the vault is unlocked.", "Remove safety limits", MessageBoxButton.OK, MessageBoxImage.Information);
+        return false;
+    }
+
+    /// <summary>The wizard creates a pending removal; after Save the main window counts it down and it can still be cancelled</summary>
+    private void RequestRemoval()
+    {
+        if (!VaultReadyForConsent()) return;
+        var wizard = new LimitsConsentDialog(this, _main);
+        if (wizard.ShowDialog() != true) return;
+        _requestedAt = DateTime.Now;
+        _requestedMinutes = wizard.SelectedMinutes;
+        RefreshOverride();
+    }
+
+    /// <summary>Restoring the limits (or cancelling a request) needs no confirmation</summary>
+    private void RestoreLimits()
+    {
+        _overrideOn = false;
+        _consentedAt = null;
+        _requestedAt = null;
+        _untilAt = null;
+        RefreshOverride();
+    }
+
+    private void RefreshOverride()
+    {
+        UpdateNeverChoices();
+        UpdateOverrideState();
+        UpdateWarning();
+    }
+
+    /// <summary>Adds "Never" to auto-lock and clipboard clearing only while the limits are off</summary>
+    private void UpdateNeverChoices()
+    {
+        bool allow = _overrideOn;
+        foreach (var (combo, label, fallback) in new[]
+                 {
+                     (_autoLock, "Never (safety limits off)", AppSettings.DefaultAutoLockMinutes),
+                     (_clipboard, "Never (safety limits off)", AppSettings.DefaultClipboardClearSeconds),
+                 })
+        {
+            var never = combo.Items.Cast<ComboBoxItem>().FirstOrDefault(i => Equals(i.Tag, AppSettings.Never));
+            if (allow && never is null) combo.Items.Add(new ComboBoxItem { Content = label, Tag = AppSettings.Never });
+            else if (!allow && never is not null)
+            {
+                bool wasSelected = combo.SelectedItem == never;
+                combo.Items.Remove(never);
+                if (wasSelected) Select(combo, fallback);
+            }
+        }
+    }
+
+    /// <summary>Shows the current stage (limits on / request waiting / ready to activate / limits off) and its buttons</summary>
+    private void UpdateOverrideState()
+    {
+        var now = DateTime.Now;
+        _overrideButtons.Children.Clear();
+        string text, brush;
+        if (_overrideOn)
+        {
+            text = "⚠ The safety limits are OFF" + (_untilAt is { } until
+                ? $" until {until:t} – then they come back on by themselves. To keep them off longer, use Extend… in the banner of the main window."
+                : ".");
+            brush = "DangerBrush";
+            _overrideButtons.Children.Add(ActionButton("Turn the limits back on", primary: true, RestoreLimits));
+        }
+        else if (_requestedAt is not null)
+        {
+            text = _main.IsRemovalCountingDown
+                ? $"Removal pending ({AppSettings.DurationText(_requestedMinutes)}) – the banner in the main window is counting down " +
+                  $"{AppSettings.OverrideCountdownMinutes} minutes. You can cancel it there or here."
+                : $"Removal confirmed for {AppSettings.DurationText(_requestedMinutes)}. Click Save – the main window then counts down " +
+                  $"{AppSettings.OverrideCountdownMinutes} minutes with a Cancel button before the limits go.";
+            brush = "WarningBrush";
+            _overrideButtons.Children.Add(ActionButton("Cancel the removal", primary: true, RestoreLimits));
+        }
+        else
+        {
+            text = "The safety limits are on (recommended).";
+            brush = "SuccessBrush";
+            _overrideButtons.Children.Add(ActionButton("Request removal of the limits…", primary: false, RequestRemoval));
+        }
+        _overrideState.Text = text;
+        _overrideState.SetResourceReference(TextBlock.ForegroundProperty, brush);
+    }
+
+    private static Button ActionButton(string text, bool primary, Action onClick)
+    {
+        var b = new Button
+        {
+            Content = text,
+            Style = (Style)Application.Current.Resources[primary ? "SecondaryButton" : "GhostButton"],
+            Margin = new Thickness(0, 0, 8, 0),
+            Padding = new Thickness(12, 6, 12, 6),
+        };
+        b.Click += (_, _) => onClick();
+        return b;
+    }
+
+    // Values
 
     private void FillChoices()
     {
@@ -389,9 +558,16 @@ internal sealed class SettingsDialog : Window
         };
     }
 
-    /// <summary>Puts the values into the controls.</summary>
+    /// <summary>Puts the values into the controls</summary>
     private void Load(SettingsValues v)
     {
+        _overrideOn = v.OverrideLimits;
+        _consentedAt = v.OverrideLimitsConsentedAt;
+        _requestedAt = v.OverrideLimitsRequestedAt;
+        _untilAt = v.OverrideLimitsUntil;
+        _requestedMinutes = v.OverrideLimitsRequestedMinutes;
+        UpdateNeverChoices();
+        UpdateOverrideState();
         Select(_autoLock, v.AutoLockMinutes);
         _lockOnMinimize.IsChecked = v.LockOnMinimize;
         Select(_clipboard, v.ClipboardClearSeconds);
@@ -418,7 +594,7 @@ internal sealed class SettingsDialog : Window
         _error.Text = "";
     }
 
-    /// <summary>Reads the controls back into a new value object.</summary>
+    /// <summary>Reads the controls back into a new value object</summary>
     private SettingsValues Read() => new()
     {
         AutoLockMinutes = Selected<int>(_autoLock),
@@ -441,9 +617,14 @@ internal sealed class SettingsDialog : Window
         SkippedVersion = _skippedVersion,
         LogLevel = Selected<string>(_logLevel) ?? "normal",
         LogKeepDays = Selected<int>(_logKeep),
+        OverrideLimits = _overrideOn,
+        OverrideLimitsConsentedAt = _overrideOn ? _consentedAt ?? DateTime.Now : null,
+        OverrideLimitsRequestedAt = _overrideOn ? null : _requestedAt,
+        OverrideLimitsUntil = _overrideOn ? _untilAt : null,
+        OverrideLimitsRequestedMinutes = _requestedMinutes,
     };
 
-    /// <summary>Validates and closes with OK.</summary>
+    /// <summary>Validates and closes with OK</summary>
     private void Save()
     {
         var v = Read();
@@ -467,11 +648,14 @@ internal sealed class SettingsDialog : Window
         DialogResult = true;
     }
 
-    /// <summary>Plain-language note when a choice weakens protection (allowed – the user decides).</summary>
+    /// <summary>Plain-language note when a choice weakens protection (allowed – the user decides)</summary>
     private void UpdateWarning()
     {
         var notes = new List<string>();
-        if (Selected<int>(_autoLock) >= 15) notes.Add("the vault stays open for a long time when you walk away");
+        if (_overrideOn) notes.Add("the safety limits are off (Advanced)");
+        if (Selected<int>(_autoLock) == AppSettings.Never) notes.Add("the vault never locks by itself");
+        else if (Selected<int>(_autoLock) >= 15) notes.Add("the vault stays open for a long time when you walk away");
+        if (Selected<int>(_clipboard) == AppSettings.Never) notes.Add("copied passwords are never removed from the clipboard");
         if (_lockOnMinimize.IsChecked != true) notes.Add("a minimized window keeps the vault open");
         if (Selected<int>(_clipboard) >= 60) notes.Add("copied passwords stay on the clipboard where any app can read them");
         if (_clearClipboardOnLock.IsChecked != true) notes.Add("locking does not remove a copied password");
@@ -487,7 +671,7 @@ internal sealed class SettingsDialog : Window
     private string CurrentBackupFolder() =>
         string.IsNullOrWhiteSpace(_backupFolder.Text) ? AutoBackup.DefaultFolder : _backupFolder.Text.Trim();
 
-    /// <summary>Shows the folder in use and how many automatic backups exist there.</summary>
+    /// <summary>Shows the folder in use and how many automatic backups exist there</summary>
     private void UpdateBackupInfo()
     {
         bool on = Selected<int>(_backupCount) > 0;
@@ -540,7 +724,7 @@ internal sealed class SettingsDialog : Window
         }
     }
 
-    // ---------------- building blocks ----------------
+    // Building blocks
 
     private static Brush R(string key) => (Brush)Application.Current.Resources[key];
 
@@ -584,7 +768,7 @@ internal sealed class SettingsDialog : Window
         Margin = new Thickness(0, 8, 0, 0),
     };
 
-    /// <summary>A hint aligned with the text of the toggle above it.</summary>
+    /// <summary>A hint aligned with the text of the toggle above it</summary>
     private static TextBlock ToggleHint(string text)
     {
         var t = HintBlock(text);
@@ -592,7 +776,7 @@ internal sealed class SettingsDialog : Window
         return t;
     }
 
-    /// <summary>"Label ............ [combo]" with an optional hint underneath.</summary>
+    /// <summary>"Label ............ [combo]" with an optional hint underneath</summary>
     private static FrameworkElement Row(string label, ComboBox combo, string? hint)
     {
         var panel = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };

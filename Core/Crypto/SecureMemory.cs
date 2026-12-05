@@ -3,17 +3,7 @@ using System.Security.Cryptography;
 
 namespace Phrasia;
 
-/// <summary>
-/// Protection of sensitive data (keys) in memory at runtime.
-///
-/// What it can and cannot do – HONESTLY: this makes reading keys from memory harder, but is not 100% reliable.
-///  - Keys live in a pinned array (the GC does not move them) and are zeroed after use.
-///  - VirtualLock prevents the key's page from being paged to the swap file (pagefile.sys) on disk.
-///  - A long-lived key is kept protected in memory (ProtectedKey) and decrypted only for one operation;
-///    a memory dump of the idle process does not reveal it.
-/// LIMITATION: passwords typed into WPF fields are .NET strings (immutable, GC-managed) – their copies may
-/// linger in memory until the GC frees them; in a managed GUI app this cannot be fully eliminated.
-/// </summary>
+/// <summary>Protection of sensitive data (keys) in memory at runtime</summary>
 internal static class SecureMemory
 {
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -24,7 +14,7 @@ internal static class SecureMemory
 
     private static bool IsWindows => RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
 
-    /// <summary>Pinned array that is not paged to disk (VirtualLock). Best-effort – failure is harmless.</summary>
+    /// <summary>Pinned array that is not paged to disk (VirtualLock)</summary>
     public static byte[] AllocLocked(int size)
     {
         var buffer = GC.AllocateArray<byte>(size, pinned: true);
@@ -32,7 +22,7 @@ internal static class SecureMemory
         return buffer;
     }
 
-    /// <summary>Best-effort VirtualLock of a pinned buffer so it is not paged to disk (Windows only).</summary>
+    /// <summary>Best-effort VirtualLock of a pinned buffer so it is not paged to disk (Windows only)</summary>
     public static void TryLock(byte[] pinned)
     {
         if (!IsWindows) return;
@@ -44,7 +34,7 @@ internal static class SecureMemory
         catch { /* best effort */ }
     }
 
-    /// <summary>Zeroes the array and releases the page lock.</summary>
+    /// <summary>Zeroes the array and releases the page lock</summary>
     public static void Wipe(byte[]? buffer)
     {
         if (buffer is null) return;
@@ -59,11 +49,7 @@ internal static class SecureMemory
     }
 }
 
-/// <summary>
-/// A long-lived key kept protected in memory: on Windows encrypted via DPAPI (ProtectedData, account key,
-/// not in the process); otherwise masked with a one-time random mask held in a separate (locked) block.
-/// It is decrypted only for one operation via <see cref="Use"/>; the copy is zeroed immediately after.
-/// </summary>
+/// <summary>A long-lived key kept protected in memory: on Windows encrypted via DPAPI (ProtectedData, account key, not in the process); otherwise masked with a one-time random mask held in a separate (locked) block</summary>
 internal sealed class ProtectedKey : IDisposable
 {
     private readonly int _length;
@@ -78,7 +64,7 @@ internal sealed class ProtectedKey : IDisposable
 
     public int Length => _length;
 
-    /// <summary>Takes <paramref name="key"/> (zeroing it) and holds its protected form.</summary>
+    /// <summary>Takes <paramref name="key"/> (zeroing it) and holds its protected form</summary>
     public ProtectedKey(byte[] key)
     {
         _length = key.Length;
@@ -108,13 +94,13 @@ internal sealed class ProtectedKey : IDisposable
         CryptographicOperations.ZeroMemory(key);
     }
 
-    /// <summary>Temporarily restores the key, passes it to the action, and zeroes it immediately after. Serialized with <see cref="Dispose"/>, so the key cannot be wiped while it is in use (a disposed key throws <see cref="ObjectDisposedException"/>).</summary>
+    /// <summary>Temporarily restores the key, passes it to the action, and zeroes it immediately after</summary>
     public void Use(Action<byte[]> action)
     {
         lock (_gate) UseCore(action);
     }
 
-    /// <summary>Use() implementation; the caller must hold <see cref="_gate"/>.</summary>
+    /// <summary>Use() implementation; the caller must hold <see cref="_gate"/></summary>
     private void UseCore(Action<byte[]> action)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -139,7 +125,7 @@ internal sealed class ProtectedKey : IDisposable
         }
     }
 
-    /// <summary>Constant-time comparison with another key (of the same length).</summary>
+    /// <summary>Constant-time comparison with another key (of the same length)</summary>
     public bool Equals(byte[] other)
     {
         bool eq = false;
@@ -147,7 +133,7 @@ internal sealed class ProtectedKey : IDisposable
         return eq;
     }
 
-    /// <summary>Wipes the protected key material (blob, mask, entropy) from memory.</summary>
+    /// <summary>Wipes the protected key material (blob, mask, entropy) from memory</summary>
     public void Dispose()
     {
         lock (_gate)

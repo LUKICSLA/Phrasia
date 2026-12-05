@@ -6,17 +6,13 @@ using System.Windows.Media;
 
 namespace Phrasia;
 
-/// <summary>
-/// "About &amp; licenses" window: copyright, the GPL-3.0 notice (no warranty), where to get the source code,
-/// and the full texts of the GPL and of all third-party notices. The texts are embedded in the .exe,
-/// so they ship with the single-file build.
-/// </summary>
+/// <summary>"About &amp; licenses" window: copyright, the GPL-3.0 notice (no warranty), where to get the source code, and the full texts of the GPL and of all third-party notices</summary>
 internal sealed class AboutWindow : Window
 {
-    /// <summary>Where the source code is published (GPL-3.0 requires telling users where to get it).</summary>
+    /// <summary>Where the source code is published (GPL-3.0 requires telling users where to get it)</summary>
     internal const string SourceUrl = "https://github.com/LUKICSLA";
 
-    /// <summary>Builds the window: notice header, tabs with the license texts and a Close button.</summary>
+    /// <summary>Builds the window: notice header, tabs with the license texts and a Close button</summary>
     public AboutWindow(Window owner, Action<string> openUrl)
     {
         Owner = owner;
@@ -82,7 +78,7 @@ internal sealed class AboutWindow : Window
         Content = root;
     }
 
-    /// <summary>Reads an embedded UTF-8 text resource; returns a short note if it is missing.</summary>
+    /// <summary>Reads an embedded UTF-8 text resource; returns a short note if it is missing</summary>
     private static string LoadText(string resourceName)
     {
         using var stream = typeof(AboutWindow).Assembly.GetManifestResourceStream(resourceName);
@@ -91,7 +87,7 @@ internal sealed class AboutWindow : Window
         return reader.ReadToEnd();
     }
 
-    /// <summary>Read-only, scrollable monospace view of a license text, styled like the log viewer.</summary>
+    /// <summary>Read-only, scrollable monospace view of a license text, styled like the log viewer</summary>
     private static TextBox TextView(Window owner, string text) => new()
     {
         Text = text,

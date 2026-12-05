@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace Phrasia;
 
-/// <summary>Result of analyzing the passwords stored in the vault.</summary>
+/// <summary>Result of analyzing the passwords stored in the vault</summary>
 public sealed class VaultAnalysis
 {
     public int Total { get; init; }
@@ -15,16 +15,16 @@ public sealed class VaultAnalysis
     public List<VaultEntry> CommonPattern { get; } = new();  // 123456, qwerty, password, aaaa…
     public List<VaultEntry> SuggestedCritical { get; } = new();
 
-    /// <summary>Entries that have at least one issue.</summary>
+    /// <summary>Entries that have at least one issue</summary>
     public HashSet<Guid> NeedsAttention { get; } = new();
 
-    /// <summary>0–100; critical accounts are weighted triple in the score.</summary>
+    /// <summary>0–100; critical accounts are weighted triple in the score</summary>
     public int Score { get; set; }
 
-    /// <summary>Total number of entries that share a password with at least one other entry.</summary>
+    /// <summary>Total number of entries that share a password with at least one other entry</summary>
     public int ReusedCount => ReusedGroups.Sum(g => g.Count);
 
-    /// <summary>A short textual grade derived from <see cref="Score"/>.</summary>
+    /// <summary>A short textual grade derived from <see cref="Score"/></summary>
     public string Grade => Total == 0 ? "Empty vault" : Score switch
     {
         >= 90 => "Excellent",
@@ -34,27 +34,27 @@ public sealed class VaultAnalysis
     };
 }
 
-/// <summary>Analyzes all stored passwords – runs locally, nothing is sent anywhere.</summary>
+/// <summary>Analyzes all stored passwords – runs locally, nothing is sent anywhere</summary>
 public static class VaultAnalyzer
 {
-    // Thresholds come from the Settings window (MainWindow.ApplySettings) – the single source for the list
-    // badges, the editor hint and this analysis.
+    // Thresholds come from the Settings window (MainWindow.ApplySettings) – the single source for the list badges,
+    // the editor hint and this analysis
 
-    /// <summary>Below this entropy (bits) a non-critical password is flagged weak.</summary>
+    /// <summary>Below this entropy (bits) a non-critical password is flagged weak</summary>
     public static double WeakBits { get; set; } = AppSettings.DefaultWeakBits;
-    /// <summary>Below this entropy (bits) a critical password is flagged weak.</summary>
+    /// <summary>Below this entropy (bits) a critical password is flagged weak</summary>
     public static double CriticalBits { get; set; } = AppSettings.DefaultCriticalBits;
-    /// <summary>A password unchanged longer than this many months is flagged old (0 = never).</summary>
+    /// <summary>A password unchanged longer than this many months is flagged old (0 = never)</summary>
     public static int OldAfterMonths { get; set; } = AppSettings.DefaultOldAfterMonths;
 
-    /// <summary>Minimum bits required for an entry (critical accounts have the stricter threshold).</summary>
+    /// <summary>Minimum bits required for an entry (critical accounts have the stricter threshold)</summary>
     public static double RequiredBits(bool critical) => critical ? CriticalBits : WeakBits;
 
-    /// <summary>True when the password was last changed longer ago than the "old" threshold.</summary>
+    /// <summary>True when the password was last changed longer ago than the "old" threshold</summary>
     public static bool IsOld(VaultEntry e, DateTime today) =>
         OldAfterMonths > 0 && (e.PasswordChanged ?? e.Modified) < today.AddMonths(-OldAfterMonths);
 
-    /// <summary>"over a year", "over 6 months" … for messages.</summary>
+    /// <summary>"over a year", "over 6 months" … for messages</summary>
     public static string OldAfterText => OldAfterMonths switch
     {
         12 => "over a year",
@@ -73,7 +73,7 @@ public static class VaultAnalyzer
     private static readonly Regex DigitRun = new(@"(0123|1234|2345|3456|4567|5678|6789|9876|8765|7654|6543|5432|4321|3210)",
         RegexOptions.Compiled);
 
-    /// <summary>Account keywords that suggest an entry should be marked critical.</summary>
+    /// <summary>Account keywords that suggest an entry should be marked critical</summary>
     private static readonly string[] CriticalKeywords =
     {
         "mail", "gmail", "outlook", "hotmail", "icloud", "proton", "seznam", "zoznam", "azet", "centrum", "yahoo",
@@ -83,7 +83,7 @@ public static class VaultAnalyzer
         "bitwarden", "1password", "lastpass", "keepass", "github", "gitlab", "aws", "azure"
     };
 
-    /// <summary>Scans entries for empty/weak/reused/old/personal/common-pattern passwords and computes a score.</summary>
+    /// <summary>Scans entries for empty/weak/reused/old/personal/common-pattern passwords and computes a score</summary>
     public static VaultAnalysis Analyze(IReadOnlyList<VaultEntry> entries, DateTime? now = null)
     {
         var today = now ?? DateTime.Now;
@@ -117,7 +117,7 @@ public static class VaultAnalyzer
         }
         a.ReusedGroups.Sort((x, y) => y.Count.CompareTo(x.Count));
 
-        // score: share of "healthy" entries, critical accounts weigh 3×
+        // score: share of "healthy" entries, critical accounts weigh 3*
         double total = entries.Sum(Weight);
         double ok = entries.Where(e => !a.NeedsAttention.Contains(e.Id)).Sum(Weight);
         a.Score = total == 0 ? 100 : (int)Math.Round(100 * ok / total);
@@ -126,21 +126,21 @@ public static class VaultAnalyzer
         static double Weight(VaultEntry e) => e.Critical ? 3 : 1;
     }
 
-    /// <summary>Adds an entry to an issue list and marks it as needing attention.</summary>
+    /// <summary>Adds an entry to an issue list and marks it as needing attention</summary>
     private static void Flag(VaultAnalysis a, List<VaultEntry> list, VaultEntry e)
     {
         list.Add(e);
         a.NeedsAttention.Add(e.Id);
     }
 
-    /// <summary>True if the password contains a common fragment, a long character run, or a digit sequence.</summary>
+    /// <summary>True if the password contains a common fragment, a long character run, or a digit sequence</summary>
     public static bool HasCommonPattern(string pw)
     {
         string lower = pw.ToLowerInvariant();
         return CommonFragments.Any(lower.Contains) || RepeatedChars.IsMatch(pw) || DigitRun.IsMatch(pw);
     }
 
-    /// <summary>True if the password contains the entry title or username (a token of at least 4 characters).</summary>
+    /// <summary>True if the password contains the entry title or username (a token of at least 4 characters)</summary>
     public static bool ContainsPersonal(string pw, VaultEntry e)
     {
         string lower = pw.ToLowerInvariant();
@@ -155,7 +155,7 @@ public static class VaultAnalyzer
             Regex.Split(s.ToLowerInvariant(), @"[^\p{L}\p{N}]+").Where(w => w.Length > 0);
     }
 
-    /// <summary>True if the entry title or URL matches a keyword for a security-critical account.</summary>
+    /// <summary>True if the entry title or URL matches a keyword for a security-critical account</summary>
     public static bool LooksCritical(VaultEntry e)
     {
         string hay = (e.Title + " " + e.Url).ToLowerInvariant();

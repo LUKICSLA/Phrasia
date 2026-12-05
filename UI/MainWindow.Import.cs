@@ -4,17 +4,18 @@ using Microsoft.Win32;
 
 namespace Phrasia;
 
-/// <summary>Importing items from KeePass (.kdbx / XML) and CSV exports of other password managers.</summary>
+/// <summary>Importing items from KeePass (.kdbx / XML) and CSV exports of other password managers</summary>
 public partial class MainWindow
 {
-    /// <summary>Unlocked vault: imports items from a KeePass database or an XML / CSV export.</summary>
+    /// <summary>Unlocked vault: imports items from a KeePass database or an XML / CSV export</summary>
     private async void ImportKeePass_Click(object sender, RoutedEventArgs e)
     {
         if (_vault is null || IsVaultBusy) return;
         var pick = new OpenFileDialog
         {
-            Title = "Import from KeePass or another password manager",
-            Filter = "All supported (*.kdbx;*.xml;*.csv)|*.kdbx;*.xml;*.csv|" +
+            Title = "Import from a Phrasia export, KeePass or another password manager",
+            Filter = "All supported (*.phrx;*.kdbx;*.xml;*.csv)|*.phrx;*.kdbx;*.xml;*.csv|" +
+                     VaultExport.FileFilter + "|" +
                      "KeePass database (*.kdbx)|*.kdbx|" +
                      "KeePass XML export (*.xml)|*.xml|" +
                      "CSV export – KeePass, KeePassXC, Bitwarden, Proton Pass, browsers (*.csv)|*.csv|" +
@@ -26,6 +27,11 @@ public partial class MainWindow
         ImportFileKind kind;
         try
         {
+            if (VaultExport.IsExportFile(path))
+            {
+                await ImportPhrasiaExportAsync(path);
+                return;
+            }
             kind = KeePassImporter.IsKdbxFile(path) ? ImportFileKind.Kdbx
                  : Path.GetExtension(path).Equals(".xml", StringComparison.OrdinalIgnoreCase) ? ImportFileKind.KeePassXml
                  : ImportFileKind.Csv;
@@ -76,7 +82,7 @@ public partial class MainWindow
             return;
         }
 
-        if (_vault is null) return; // the vault locked meanwhile – the decrypted items are simply dropped
+        if (_vault is null) return; // the vault locked meanwhile
         int found = result.Entries.Count;
         int duplicates = KeePassImporter.RemoveExisting(_vault.Entries, result.Entries);
 
@@ -122,7 +128,7 @@ public partial class MainWindow
         OfferSourceDeletion(path, deleteSource);
     }
 
-    /// <summary>Securely deletes a plain-text export (if the user chose it in the import dialog).</summary>
+    /// <summary>Securely deletes a plain-text export (if the user chose it in the import dialog)</summary>
     private void OfferSourceDeletion(string path, bool delete)
     {
         if (!delete) return;

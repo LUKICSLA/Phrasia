@@ -4,13 +4,10 @@ using System.Windows.Media;
 
 namespace Phrasia;
 
-/// <summary>
-/// Shows how long it would take, on average, to crack a password of the given strength in several attack scenarios
-/// (from a rate-limited website login to an offline GPU farm), with a short explanation of the assumptions.
-/// </summary>
+/// <summary>Shows how long it would take, on average, to crack a password of the given strength in several attack scenarios (from a rate-limited website login to an offline GPU farm), with a short explanation of the assumptions</summary>
 internal sealed class CrackTimeDialog : Window
 {
-    /// <summary>Builds the dialog for a password of <paramref name="bits"/> estimated strength.</summary>
+    /// <summary>Builds the dialog for a password of <paramref name="bits"/> estimated strength</summary>
     public CrackTimeDialog(Window owner, double bits)
     {
         Owner = owner;
@@ -27,7 +24,7 @@ internal sealed class CrackTimeDialog : Window
 
         var root = new StackPanel { Margin = new Thickness(24, 22, 24, 20), Width = 660 };
 
-        // ---- header ----
+        // Header
         var header = new DockPanel();
         var badge = new Border
         {
@@ -52,7 +49,7 @@ internal sealed class CrackTimeDialog : Window
         header.Children.Add(titles);
         root.Children.Add(header);
 
-        // ---- table of scenarios ----
+        // Table of scenarios
         var table = new Grid { Margin = new Thickness(0, 18, 0, 0) };
         table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(130) });
@@ -110,7 +107,7 @@ internal sealed class CrackTimeDialog : Window
         table.RowDefinitions.Insert(0, new RowDefinition { Height = GridLength.Auto });
         root.Children.Add(table);
 
-        // ---- assumptions ----
+        // Assumptions
         var note = new DockPanel { Margin = new Thickness(0, 16, 0, 0) };
         var info = new TextBlock
         {
@@ -141,7 +138,7 @@ internal sealed class CrackTimeDialog : Window
         Content = root;
     }
 
-    /// <summary>Places an element into a grid cell.</summary>
+    /// <summary>Places an element into a grid cell</summary>
     private static void AddCell(Grid grid, int row, int column, UIElement element)
     {
         Grid.SetRow(element, row);
@@ -149,7 +146,7 @@ internal sealed class CrackTimeDialog : Window
         grid.Children.Add(element);
     }
 
-    /// <summary>Red (under a day), orange (under a year), green (under 1000 years), dark green (longer).</summary>
+    /// <summary>Red (under a day), orange (under a year), green (under 1000 years), dark green (longer)</summary>
     private static Brush SeverityBrush(int severity) => severity switch
     {
         0 => Res("Strength1Brush"),
@@ -161,6 +158,6 @@ internal sealed class CrackTimeDialog : Window
 
     private static Style Sec() => (Style)Application.Current.Resources["SectionLabel"];
 
-    /// <summary>App brush by key.</summary>
+    /// <summary>App brush by key</summary>
     private static Brush Res(string key) => (Brush)Application.Current.Resources[key];
 }

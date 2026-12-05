@@ -28,6 +28,7 @@ new versions on GitHub, which you can turn off.
 
 **Look & feel**
 
+- Built-in user guide (Help button or F1) with search – F1 opens the topic for the current screen
 - Light and dark theme - follows the Windows app mode by default, or pick one in Settings
 - One Settings window (Ctrl+,) for everything: auto-lock, clipboard clearing, lock on minimize, screen-capture
   protection, generator privacy, password-health limits (weak / old), automatic vault backups, startup tab,
@@ -44,6 +45,10 @@ new versions on GitHub, which you can turn off.
 - File checksum that reveals when the vault was changed, damaged or replaced outside Phrasia
 - Import from KeePass: `.kdbx` databases (KDBX 3.1 / 4.x, AES-KDF / Argon2, AES-256 / ChaCha20, password and/or key file)
   and KeePass XML exports – decrypted only in memory, the KeePass file is never changed
+- Encrypted export of all, the shown or the selected items to a portable `.phrx` file (own export password,
+  Argon2id + ChaCha20-Poly1305, not bound to the PC) – import it into Phrasia on any computer
+- Unencrypted CSV export (generic, Bitwarden, Chrome / Edge / Firefox) only for moving to another password manager –
+  needs the master password and an explicit confirmation, warns about cloud-synced folders and securely deletes the file
 - Import CSV exports of KeePassXC, Bitwarden, Proton Pass, 1Password, Chrome / Edge and Firefox, with an option to
   securely delete the plain-text export afterwards
 

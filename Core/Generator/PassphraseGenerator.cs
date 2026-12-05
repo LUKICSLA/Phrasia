@@ -4,7 +4,7 @@ using System.Text;
 
 namespace Phrasia;
 
-/// <summary>How upper/lower case is applied to words.</summary>
+/// <summary>How upper/lower case is applied to words</summary>
 public enum CaseMode
 {
     Lower,       // macka
@@ -14,7 +14,7 @@ public enum CaseMode
     Alternate    // striedavo: macka.PES.macka.PES
 }
 
-/// <summary>Type of separator placed between words.</summary>
+/// <summary>Type of separator placed between words</summary>
 public enum SeparatorMode
 {
     Fixed,          // fixed string (e.g. ".", "-", " ", "" ...)
@@ -23,7 +23,7 @@ public enum SeparatorMode
     RandomDigitOrSymbol // Proton: "Numbers and symbols"
 }
 
-/// <summary>Where digits are added.</summary>
+/// <summary>Where digits are added</summary>
 public enum NumberMode
 {
     None,       // no numbers
@@ -32,7 +32,7 @@ public enum NumberMode
     End         // digits at the very end of the password
 }
 
-/// <summary>Configurable options for the passphrase generator (word count, case, separators, numbers, extra randomness).</summary>
+/// <summary>Configurable options for the passphrase generator (word count, case, separators, numbers, extra randomness)</summary>
 public sealed class GeneratorOptions
 {
     public int WordCount { get; set; } = 4;
@@ -45,27 +45,27 @@ public sealed class GeneratorOptions
     public NumberMode Numbers { get; set; } = NumberMode.OneWord;
     public int DigitCount { get; set; } = 2;
 
-    /// <summary>Optional source of uniform random integers in [0, n); null = the OS CSPRNG. Used to mix user entropy (mouse) into suggested master passwords.</summary>
+    /// <summary>Optional source of uniform random integers in [0, n); null = the OS CSPRNG</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public Func<int, int>? RandomSource { get; set; }
 
     public int MinWordLength { get; set; } = 3;
     public int MaxWordLength { get; set; } = 10;
 
-    /// <summary>Prevents the same word repeating within one passphrase.</summary>
+    /// <summary>Prevents the same word repeating within one passphrase</summary>
     public bool UniqueWords { get; set; } = true;
 
-    /// <summary>Places the number randomly before or after the word (+1 bit per number).</summary>
+    /// <summary>Places the number randomly before or after the word (+1 bit per number)</summary>
     public bool NumberRandomSide { get; set; }
 
-    /// <summary>Inserts one random digit or symbol at a random inner position of a random word.</summary>
+    /// <summary>Inserts one random digit or symbol at a random inner position of a random word</summary>
     public bool InsertRandomChar { get; set; }
 }
 
-/// <summary>Generates Proton-Pass-style passphrases from word lists using a CSPRNG (no modulo bias).</summary>
+/// <summary>Generates Proton-Pass-style passphrases from word lists using a CSPRNG (no modulo bias)</summary>
 public sealed class PassphraseGenerator
 {
-    /// <summary>Uniform random integer in [0, n) from the configured source, or the OS CSPRNG.</summary>
+    /// <summary>Uniform random integer in [0, n) from the configured source, or the OS CSPRNG</summary>
     private int Rand(int toExclusive) =>
         _o.RandomSource is { } source ? source(toExclusive) : RandomNumberGenerator.GetInt32(toExclusive);
 
@@ -73,7 +73,7 @@ public sealed class PassphraseGenerator
     private readonly string[] _words;          // all words (the union when there are multiple lists)
     private readonly string[][]? _pools;       // "at least one word from each list" mode
 
-    /// <summary>Builds a single-list generator, filtering the words to the configured length range.</summary>
+    /// <summary>Builds a single-list generator, filtering the words to the configured length range</summary>
     public PassphraseGenerator(IEnumerable<string> wordList, GeneratorOptions options)
     {
         _o = options ?? throw new ArgumentNullException(nameof(options));
@@ -89,11 +89,7 @@ public sealed class PassphraseGenerator
                 $"The list has only {_words.Length} words, but {_o.WordCount} unique words were requested.");
     }
 
-    /// <summary>
-    /// Multi-list mode (e.g. SK + CZ + EN): each passphrase contains at least one word from every list
-    /// (when there are at least as many words as lists), in random language order. With fewer words than
-    /// lists, each word comes from a different list.
-    /// </summary>
+    /// <summary>Multi-list mode (e.g. SK + CZ + EN): each passphrase contains at least one word from every list (when there are at least as many words as lists), in random language order</summary>
     public PassphraseGenerator(IReadOnlyList<IEnumerable<string>> pools, GeneratorOptions options)
     {
         _o = options ?? throw new ArgumentNullException(nameof(options));
@@ -103,9 +99,8 @@ public sealed class PassphraseGenerator
 
         var filtered = pools.Select(p => GetFiltered(p, _o.MinWordLength, _o.MaxWordLength)).ToArray();
 
-        // The lists must be disjoint: a word present in several languages (e.g. SK and CZ "roku") would
-        // otherwise be picked more often and the "one word per language" rule would not truly hold.
-        // Only words unique to a given list are therefore kept.
+        // The lists must be disjoint: a word present in several languages (e.g. SK and CZ "roku") would otherwise be
+        // picked more often and the "one word per language" rule would not truly hold
         _pools = GetExclusivePools(filtered);
 
         foreach (var pool in _pools)
@@ -119,20 +114,20 @@ public sealed class PassphraseGenerator
                 $"The lists have only {_words.Length} words, but {_o.WordCount} unique words were requested.");
     }
 
-    /// <summary>True when the generator draws from multiple disjoint language pools.</summary>
+    /// <summary>True when the generator draws from multiple disjoint language pools</summary>
     public bool IsMultiList => _pools is not null;
 
-    /// <summary>List sizes after filtering (in multi-language mode, with shared words already removed).</summary>
+    /// <summary>List sizes after filtering (in multi-language mode, with shared words already removed)</summary>
     public IReadOnlyList<int> PoolSizes => _pools?.Select(p => p.Length).ToArray() ?? new[] { _words.Length };
 
-    /// <summary>Test-only: the words of each individual pool.</summary>
+    /// <summary>Test-only: the words of each individual pool</summary>
     internal IReadOnlyList<string[]> PoolsForTests => _pools ?? new[] { _words };
 
-    // The filtered list is cached per word array and length range – for large lists (hundreds of
-    // thousands of words) it would otherwise be filtered on every slider move.
+    // The filtered list is cached per word array and length range – for large lists (hundreds of thousands of words)
+    // it would otherwise be filtered on every slider move
     private static readonly ConditionalWeakTable<string[], Dictionary<(int, int), string[]>> FilterCache = new();
 
-    /// <summary>Returns the length-filtered word array, cached per source array and length range.</summary>
+    /// <summary>Returns the length-filtered word array, cached per source array and length range</summary>
     private static string[] GetFiltered(IEnumerable<string> source, int min, int max)
     {
         if (source is not string[] array) return Filter(source, min, max);
@@ -153,7 +148,7 @@ public sealed class PassphraseGenerator
     private static readonly object ExclusiveLock = new();
     private static string[][]? _lastExclusiveKey, _lastExclusiveValue;
 
-    /// <summary>Reduces pools to words unique to a single pool (so cross-language duplicates are not favored).</summary>
+    /// <summary>Reduces pools to words unique to a single pool (so cross-language duplicates are not favored)</summary>
     private static string[][] GetExclusivePools(string[][] filtered)
     {
         lock (ExclusiveLock)
@@ -174,7 +169,7 @@ public sealed class PassphraseGenerator
         }
     }
 
-    /// <summary>Normalizes, length-filters, letter-filters, lower-cases and de-duplicates a word source.</summary>
+    /// <summary>Normalizes, length-filters, letter-filters, lower-cases and de-duplicates a word source</summary>
     private static string[] Filter(IEnumerable<string> source, int min, int max) => source
         .Select(w => w.Trim().Normalize(NormalizationForm.FormC)) // the same word in different Unicode forms = one word
         .Where(w => w.Length >= min && w.Length <= max)
@@ -183,10 +178,10 @@ public sealed class PassphraseGenerator
         .Distinct()
         .ToArray();
 
-    /// <summary>Total number of distinct usable words after filtering.</summary>
+    /// <summary>Total number of distinct usable words after filtering</summary>
     public int WordListSize => _words.Length;
 
-    /// <summary>Generates one passphrase according to the current options.</summary>
+    /// <summary>Generates one passphrase according to the current options</summary>
     public string Generate()
     {
         var chosen = PickWords();
@@ -235,14 +230,14 @@ public sealed class PassphraseGenerator
         return sb.ToString();
     }
 
-    /// <summary>Lazily generates <paramref name="count"/> independent passphrases.</summary>
+    /// <summary>Lazily generates <paramref name="count"/> independent passphrases</summary>
     public IEnumerable<string> Generate(int count)
     {
         for (int i = 0; i < count; i++)
             yield return Generate();
     }
 
-    /// <summary>Estimates entropy in bits assuming the attacker knows the settings and the word list (conservative).</summary>
+    /// <summary>Estimates entropy in bits assuming the attacker knows the settings and the word list (conservative)</summary>
     public double EstimateEntropyBits()
     {
         int n = _o.WordCount;
@@ -251,8 +246,7 @@ public sealed class PassphraseGenerator
         // words
         if (_pools is not null)
         {
-            // conservative: count each word as if from the smallest pool,
-            // and do not credit the random language order
+            // conservative: count each word as if from the smallest pool, and do not credit the random language order
             int smallest = _pools.Min(p => p.Length);
             for (int i = 0; i < n; i++) bits += Math.Log2(smallest - (_o.UniqueWords ? i : 0));
         }
@@ -285,21 +279,21 @@ public sealed class PassphraseGenerator
             _ => 0
         };
 
-        // number side – only counted when the separator can be neither a digit nor empty
-        // (otherwise "word12.3x" and "word1.23x" could merge and the bit would be fictitious)
+        // number side – only counted when the separator can be neither a digit nor empty (otherwise "word12.3x" and
+        // "word1.23x" could merge and the bit would be fictitious)
         if (_o.NumberRandomSide && SeparatorIsUnambiguous())
             bits += _o.Numbers switch { NumberMode.OneWord => 1, NumberMode.EachWord => n, _ => 0 };
 
-        // inserted character: word choice × (conservative) fewest inner positions × character
+        // inserted character: word choice * (conservative) fewest inner positions * character
         if (_o.InsertRandomChar && _o.MinWordLength >= 2)
             bits += Math.Log2(n) + Math.Log2(_o.MinWordLength - 1) + Math.Log2(InsertCharSet().Length);
 
         return bits;
     }
 
-    // ---------- internal ----------
+    // Internal
 
-    /// <summary>Picks the words for one passphrase (unique if requested) from the single list.</summary>
+    /// <summary>Picks the words for one passphrase (unique if requested) from the single list</summary>
     private string[] PickWords()
     {
         if (_pools is not null) return PickWordsFromPools(_pools);
@@ -316,7 +310,7 @@ public sealed class PassphraseGenerator
         return result;
     }
 
-    /// <summary>Picks words so every pool is used at least once, in random order (multi-list mode).</summary>
+    /// <summary>Picks words so every pool is used at least once, in random order (multi-list mode)</summary>
     private string[] PickWordsFromPools(string[][] pools)
     {
         int n = _o.WordCount;
@@ -340,7 +334,7 @@ public sealed class PassphraseGenerator
         return result;
     }
 
-    /// <summary>In-place Fisher–Yates shuffle using the CSPRNG.</summary>
+    /// <summary>In-place Fisher–Yates shuffle using the CSPRNG</summary>
     private void Shuffle<T>(IList<T> list)
     {
         for (int i = list.Count - 1; i > 0; i--)
@@ -352,7 +346,7 @@ public sealed class PassphraseGenerator
 
     private bool? _alternateStartUpper;
 
-    /// <summary>Applies the configured case mode to a word at the given position.</summary>
+    /// <summary>Applies the configured case mode to a word at the given position</summary>
     private string ApplyCase(string w, int index) => _o.Case switch
     {
         CaseMode.Lower => w,
@@ -368,7 +362,7 @@ public sealed class PassphraseGenerator
         _ => w
     };
 
-    /// <summary>Alternates upper/lower case per word, with a random starting case.</summary>
+    /// <summary>Alternates upper/lower case per word, with a random starting case</summary>
     private string AlternateCase(string w, int index)
     {
         if (index == 0) _alternateStartUpper = Rand(2) == 1;
@@ -376,11 +370,11 @@ public sealed class PassphraseGenerator
         return upper ? w.ToUpperInvariant() : w;
     }
 
-    /// <summary>Upper-cases the first letter of a word.</summary>
+    /// <summary>Upper-cases the first letter of a word</summary>
     private static string Capitalize(string w) =>
         w.Length == 0 ? w : char.ToUpperInvariant(w[0]) + w[1..];
 
-    /// <summary>Returns the next separator (fixed, random digit, random symbol, or either).</summary>
+    /// <summary>Returns the next separator (fixed, random digit, random symbol, or either)</summary>
     private string NextSeparator() => _o.SeparatorMode switch
     {
         SeparatorMode.Fixed => _o.Separator,
@@ -390,7 +384,7 @@ public sealed class PassphraseGenerator
         _ => _o.Separator
     };
 
-    /// <summary>Appends (or, with NumberRandomSide, prepends) random digits to a word.</summary>
+    /// <summary>Appends (or, with NumberRandomSide, prepends) random digits to a word</summary>
     private string AttachNumber(string word)
     {
         string digits = RandomDigits(_o.DigitCount);
@@ -398,10 +392,10 @@ public sealed class PassphraseGenerator
         return before ? digits + word : word + digits;
     }
 
-    /// <summary>Characters eligible for insertion into a word: digits + allowed symbols.</summary>
+    /// <summary>Characters eligible for insertion into a word: digits + allowed symbols</summary>
     private string InsertCharSet() => "0123456789" + DistinctSymbols();
 
-    /// <summary>True if the separator can never be a digit or empty (so number-side adds real entropy).</summary>
+    /// <summary>True if the separator can never be a digit or empty (so number-side adds real entropy)</summary>
     private bool SeparatorIsUnambiguous() => _o.SeparatorMode switch
     {
         SeparatorMode.RandomSymbol => true,
@@ -409,14 +403,14 @@ public sealed class PassphraseGenerator
         _ => false // digits as the separator
     };
 
-    /// <summary>Returns the configured symbol set with duplicates removed.</summary>
+    /// <summary>Returns the configured symbol set with duplicates removed</summary>
     private string DistinctSymbols() => new(_o.SymbolSet.Distinct().ToArray());
 
-    /// <summary>Picks one random character from a set via the CSPRNG.</summary>
+    /// <summary>Picks one random character from a set via the CSPRNG</summary>
     private string PickChar(string set) =>
         set[Rand(set.Length)].ToString();
 
-    /// <summary>Returns a string of <paramref name="count"/> CSPRNG digits.</summary>
+    /// <summary>Returns a string of <paramref name="count"/> CSPRNG digits</summary>
     private string RandomDigits(int count)
     {
         var sb = new StringBuilder(count);
@@ -424,7 +418,7 @@ public sealed class PassphraseGenerator
         return sb.ToString();
     }
 
-    /// <summary>Validates option ranges and throws on invalid combinations.</summary>
+    /// <summary>Validates option ranges and throws on invalid combinations</summary>
     private static void Validate(GeneratorOptions o)
     {
         if (o.WordCount is < 1 or > 20) throw new ArgumentException("Number of words must be 1–20.");

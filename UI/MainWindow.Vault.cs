@@ -13,10 +13,10 @@ using Microsoft.Win32;
 
 namespace Phrasia;
 
-/// <summary>The "Vault" tab – storing passwords in an encrypted file.</summary>
+/// <summary>The "Vault" tab – storing passwords in an encrypted file</summary>
 public partial class MainWindow
 {
-    /// <summary>Auto-lock delay and clipboard clearing delay – from the Settings window.</summary>
+    /// <summary>Auto-lock delay and clipboard clearing delay – from the Settings window</summary>
     private int AutoLockMinutes => _presetFile.AutoLockMinutes;
     private int ClipboardClearSeconds => _presetFile.ClipboardClearSeconds;
 
@@ -26,6 +26,8 @@ public partial class MainWindow
     private bool _syncingPassword;
     private bool _suppressSelection;
     private string? _clipboardValue;
+    /// <summary>Cost of one guess against the open vault on this PC in seconds (calibrated Argon2id * PIM ≈ the unlock time); null when unknown</summary>
+    private double? _secondsPerGuess;
 
     // intervals are set from the settings in ApplySettings()
     private readonly DispatcherTimer _autoLockTimer = new() { Interval = TimeSpan.FromMinutes(AppSettings.DefaultAutoLockMinutes) };
@@ -37,16 +39,17 @@ public partial class MainWindow
     private bool _lockDeferred;            // a lock was requested during such an operation
     private string? _deferredLockMessage;
 
-    /// <summary>True while a background operation (re-key, tuning, backup…) is using the vault.</summary>
+    /// <summary>True while a background operation (re-key, tuning, backup…) is using the vault</summary>
     private bool IsVaultBusy => _vaultOpsRunning > 0;
 
-    /// <summary>Initializes the vault tab: throttle, system-event hooks and the locked screen.</summary>
+    /// <summary>Initializes the vault tab: throttle, system-event hooks and the locked screen</summary>
     private void InitVault()
     {
         _autoLockTimer.Tick += (_, _) => LockVault($"The vault was locked after {AutoLockMinutes} minutes of inactivity.");
         _clipboardTimer.Tick += (_, _) => ClearClipboardIfOurs();
         _entryStatusTimer.Tick += (_, _) => { EntryStatusText.Text = ""; _entryStatusTimer.Stop(); };
         _lockoutTimer.Tick += (_, _) => UpdateLockout();
+        PimBox.TextChanged += (_, _) => UpdateNewMasterHint();
         VaultPathText.Text = "Vault file: " + Vault.DefaultPath;
         ShowLocked(null);
         HookSystemEvents();
@@ -62,16 +65,16 @@ public partial class MainWindow
             Log.Warn("Unlocking is blocked for another {Remaining}", FormatRemaining(_throttle.RemainingLockout));
     }
 
-    // ---------------- lock / unlock ----------------
+    // Lock / unlock
 
-    /// <summary>Shows the locked/create screen (fields, PIM, device-binding notice) with an optional message.</summary>
+    /// <summary>Shows the locked/create screen (fields, PIM, device-binding notice) with an optional message</summary>
     private void ShowLocked(string? message)
     {
         bool exists = File.Exists(Vault.DefaultPath);
         LockTitle.Text = exists ? "Vault is locked" : "Create your vault";
         LockHint.Text = exists
             ? "Enter your master password."
-            : $"Choose a master password (at least {MasterPasswordPolicy.MinLength} characters). If you forget it, your saved passwords CANNOT be recovered.";
+            : $"Choose a master password ({MasterPasswordPolicy.LengthText}). If you forget it, your saved passwords CANNOT be recovered.";
         ConfirmPanel.Visibility = exists ? Visibility.Collapsed : Visibility.Visible;
         UnlockButton.Content = exists ? "Unlock" : "Create vault";
         RestoreHeaderButton.Visibility = exists ? Visibility.Visible : Visibility.Collapsed;
@@ -103,7 +106,7 @@ public partial class MainWindow
         else { LockoutText.Text = ""; _lockoutTimer.Stop(); MasterBox.IsEnabled = true; }
     }
 
-    /// <summary>Blocks unlocking until the throttle delay after failed attempts has elapsed.</summary>
+    /// <summary>Blocks unlocking until the throttle delay after failed attempts has elapsed</summary>
     private bool UpdateLockout()
     {
         var remaining = _throttle.RemainingLockout;
@@ -138,7 +141,7 @@ public partial class MainWindow
         return locked;
     }
 
-    /// <summary>Formats a remaining duration, e.g. "0:35", "1:02:10", "3 d 4 h 12 min".</summary>
+    /// <summary>Formats a remaining duration, e.g. "0:35", "1:02:10", "3 d 4 h 12 min"</summary>
     private static string FormatRemaining(TimeSpan t)
     {
         t = TimeSpan.FromSeconds(Math.Ceiling(t.TotalSeconds));
@@ -147,22 +150,74 @@ public partial class MainWindow
         return $"{t.Minutes}:{t.Seconds:00}";
     }
 
-    /// <summary>Updates the live strength hint for a new master password.</summary>
-    private void MasterBox_PasswordChanged(object sender, RoutedEventArgs e)
+    /// <summary>Updates the live strength hint for a new master password</summary>
+    private void MasterBox_PasswordChanged(object sender, RoutedEventArgs e) => UpdateNewMasterHint();
+
+    /// <summary>New vault: strength, the extra Argon2id work a weak password needs (limits off), and how long offline guessing would take with the PIM typed so far and this PC's measured Argon2id speed</summary>
+    private void UpdateNewMasterHint()
     {
         if (ConfirmPanel.Visibility != Visibility.Visible) return;
         string pw = MasterBox.Password;
         if (pw.Length == 0) { MasterStrengthText.Text = ""; return; }
 
-        double bits = MasterPasswordPolicy.EstimateBits(pw);
-        string? problem = MasterPasswordPolicy.Validate(pw);
-        MasterStrengthText.Text = problem ?? $"Strength ≈ {bits:F0} bits – good ✓";
-        MasterStrengthText.Foreground = problem is null
-            ? System.Windows.Media.Brushes.ForestGreen
-            : System.Windows.Media.Brushes.Firebrick;
+        var (text, level) = MasterPasswordPolicy.Describe(pw);
+        var lines = new List<string> { text };
+
+        var cal = Argon2Calibrator.TryGetCached();
+        if (cal is null)
+        {
+            StartCalibrationForHint();
+            lines.Add("Measuring this PC for the crack-time estimate…");
+        }
+        else
+        {
+            double perPim = cal.EstimatedMs / 1000.0;
+            int pim = int.TryParse(PimBox.Text.Trim(), out var p) && p >= Vault.MinPim && p <= Vault.MaxPim ? p : 0;
+            double required = MasterPasswordPolicy.AllowWeak ? MasterPasswordPolicy.RequiredSecondsPerGuess(pw) : 0;
+            if (required > 0)
+            {
+                int needPim = RequiredPim(required, perPim);
+                bool met = pim > 0 && pim * perPim >= required;
+                lines.Add(met
+                    ? $"Extra work for a weak password: ✓ PIM {pim} gives ≈ {pim * perPim:0.#} s per guess (needed {required:0} s)."
+                    : needPim <= Vault.MaxPim
+                        ? $"A weak password needs at least {required:0} s of Argon2id work per guess: choose a PIM of at least {needPim} " +
+                          $"(each PIM step ≈ {perPim:0.##} s on this PC; unlocking will take about as long)."
+                        : $"A weak password needs at least {required:0} s per guess, more than a PIM of {Vault.MaxPim} gives on this PC – choose a stronger password.");
+                if (!met) level = 2;
+            }
+            if (pim > 0)
+                lines.Add(OfflineCrackEstimate.Describe(MasterPasswordPolicy.EstimateBits(pw), pim * perPim,
+                    "the vault file and this PC's device secret, e.g. malware on this PC"));
+        }
+
+        MasterStrengthText.Text = string.Join("\n", lines);
+        MasterStrengthText.Foreground = level switch
+        {
+            0 => System.Windows.Media.Brushes.ForestGreen,
+            1 => (System.Windows.Media.Brush)FindResource("WarningBrush"),
+            _ => System.Windows.Media.Brushes.Firebrick,
+        };
     }
 
-    /// <summary>Suggests a strong master password and shows it to memorize.</summary>
+    private bool _calibratingForHint;
+
+    /// <summary>Measures Argon2id on this PC in the background (the result is reused when the vault is created)</summary>
+    private async void StartCalibrationForHint()
+    {
+        if (_calibratingForHint) return;
+        _calibratingForHint = true;
+        try { await Task.Run(() => Argon2Calibrator.Calibrate()); }
+        catch (Exception ex) when (ex is InvalidOperationException or OutOfMemoryException) { Log.Warn("Calibration for the hint failed: {Error}", ex.Message); }
+        finally { _calibratingForHint = false; }
+        UpdateNewMasterHint();
+    }
+
+    /// <summary>The smallest PIM whose cost per guess reaches <paramref name="requiredSeconds"/></summary>
+    private static int RequiredPim(double requiredSeconds, double secondsPerPimStep) =>
+        secondsPerPimStep <= 0 ? Vault.MaxPim + 1 : Math.Max(Vault.MinPim, (int)Math.Ceiling(requiredSeconds / secondsPerPimStep));
+
+    /// <summary>Suggests a strong master password and shows it to memorize</summary>
     private void SuggestMaster_Click(object sender, RoutedEventArgs e)
     {
         if (!EntropyDialog.EnsureFresh(this, "your new master password")) return;
@@ -174,13 +229,13 @@ public partial class MainWindow
         SuggestionPanel.Visibility = Visibility.Visible;
     }
 
-    /// <summary>Allows only digits in the PIM field.</summary>
+    /// <summary>Allows only digits in the PIM field</summary>
     private void PimBox_PreviewTextInput(object sender, System.Windows.Input.TextCompositionEventArgs e)
     {
         e.Handled = !e.Text.All(char.IsDigit);
     }
 
-    /// <summary>Reads the PIM from the locked-panel field. When <paramref name="mandatory"/> (new vault) it must be in range; otherwise blank = no PIM (0). On error it shows a message and returns false.</summary>
+    /// <summary>Reads the PIM from the locked-panel field</summary>
     private bool TryReadUnlockPim(bool mandatory, out int pim)
     {
         pim = 0;
@@ -201,7 +256,7 @@ public partial class MainWindow
         return true;
     }
 
-    /// <summary>Unlocks an existing vault or creates a new one (off the UI thread); handles wrong password/PIM and lockout.</summary>
+    /// <summary>Unlocks an existing vault or creates a new one (off the UI thread); handles wrong password/PIM and lockout</summary>
     private async void Unlock_Click(object sender, RoutedEventArgs e)
     {
         string pw = MasterBox.Password;
@@ -218,6 +273,37 @@ public partial class MainWindow
 
         // PIM: mandatory when creating a new vault; optional when unlocking (empty = no PIM)
         if (!TryReadUnlockPim(mandatory: !exists, out int pim)) return;
+
+        // limits off + weak password: the vault must cost more Argon2id work per guess (higher PIM)
+        double required = !exists && MasterPasswordPolicy.AllowWeak ? MasterPasswordPolicy.RequiredSecondsPerGuess(pw) : 0;
+        double? createdPerGuess = null;
+        if (!exists)
+        {
+            UnlockButton.IsEnabled = false;
+            LockError.Text = Argon2Calibrator.TryGetCached() is null ? "Measuring this PC…" : "";
+            CalibrationResult cal;
+            try { cal = await Task.Run(() => Argon2Calibrator.Calibrate()); } // cached
+            catch (Exception ex) when (ex is OutOfMemoryException or InvalidOperationException)
+            {
+                Log.Error(ex, "Measuring Argon2id on this PC failed");
+                LockError.Text = "Error: " + ex.Message;
+                UnlockButton.IsEnabled = true;
+                return;
+            }
+            UnlockButton.IsEnabled = true;
+            double perPim = cal.EstimatedMs / 1000.0;
+            createdPerGuess = perPim * pim;
+            if (required > 0 && createdPerGuess < required)
+            {
+                int needPim = RequiredPim(required, perPim);
+                LockError.Text = needPim <= Vault.MaxPim
+                    ? $"With the safety limits off, this weak password needs at least {required:0} s of Argon2id work per guess. " +
+                      $"Your PIM {pim} gives only ≈ {createdPerGuess:0.#} s on this PC – choose a PIM of at least {needPim}, or a stronger password."
+                    : $"With the safety limits off, this weak password needs at least {required:0} s of work per guess – more than " +
+                      $"PIM {Vault.MaxPim} gives on this PC. Choose a stronger password.";
+                return;
+            }
+        }
         if (!exists && !EntropyDialog.EnsureFresh(this, "the salt and device secret of your new vault")) return;
 
         UnlockButton.IsEnabled = false;
@@ -229,7 +315,12 @@ public partial class MainWindow
             // key derivation takes ~1 s – off the UI thread so the window does not freeze
             var path = Vault.DefaultPath;
             var checksum = exists ? Vault.VerifyChecksum(path) : Vault.ChecksumStatus.Missing; // before a possible upgrade rewrites it
+            var unlockTimer = System.Diagnostics.Stopwatch.StartNew();
             _vault = await Task.Run(() => exists ? Vault.Open(path, pw, pim) : Vault.Create(path, pw, pim));
+            unlockTimer.Stop();
+            // cost per guess: the unlock itself is one guess (an upgrade does extra work, so it is not measured)
+            _secondsPerGuess = !exists ? createdPerGuess : _vault.WasUpgraded ? null : unlockTimer.Elapsed.TotalSeconds;
+            if (required > 0) Log.Warn("Vault created with a password below the policy (safety limits off); cost per guess ≈ {Seconds:0.#} s", createdPerGuess);
             if (exists && checksum != Vault.ChecksumStatus.Unchanged) Vault.WriteChecksum(path); // re-stamp the verified file
 
             _throttle.Reset();
@@ -292,7 +383,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Submits the unlock form on Enter.</summary>
+    /// <summary>Submits the unlock form on Enter</summary>
     private void MasterBox_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter) return;
@@ -303,15 +394,16 @@ public partial class MainWindow
             Unlock_Click(sender, e);
     }
 
-    /// <summary>Locks the vault on user request.</summary>
+    /// <summary>Locks the vault on user request</summary>
     private void Lock_Click(object sender, RoutedEventArgs e) => LockVault(null);
 
-    /// <summary>Locks the vault: disposes the key, clears the device cache and editor, and shows the locked screen.</summary>
+    /// <summary>Locks the vault: disposes the key, clears the device cache and editor, and shows the locked screen</summary>
     private void LockVault(string? message)
     {
         if (IsVaultBusy)
         {
-            // a background operation is using the vault – lock right after it finishes (it cannot be interrupted safely)
+            // a background operation is using the vault – lock right after it finishes (it cannot be interrupted
+            // safely)
             if (!_lockDeferred) (_lockDeferred, _deferredLockMessage) = (true, message);
             ShowEntryStatus("The vault will lock as soon as the current operation finishes…");
             return;
@@ -321,6 +413,7 @@ public partial class MainWindow
         if (_presetFile.ClearClipboardOnLock) ClearClipboardIfOurs();
         _vault?.Dispose();
         _vault = null;
+        _secondsPerGuess = null;
         DeviceKeyStore.ClearCache(); // do not keep the device secret in RAM after locking
         _editing = null;
         _suppressSelection = true;
@@ -332,9 +425,7 @@ public partial class MainWindow
         ShowLocked(message);
     }
 
-    /// <summary>Runs a long vault operation (re-key, tuning, backup…) on a background thread. Meanwhile the vault UI
-    /// is disabled and lock requests (Ctrl+L, minimize, auto-lock, Windows lock/sleep) are deferred until it finishes –
-    /// locking mid-operation would wipe the key the operation is using.</summary>
+    /// <summary>Runs a long vault operation (re-key, tuning, backup…) on a background thread</summary>
     private async Task<T> RunVaultOperationAsync<T>(Func<T> operation)
     {
         _vaultOpsRunning++;
@@ -363,15 +454,15 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Overload of <see cref="RunVaultOperationAsync{T}(Func{T})"/> for operations without a result.</summary>
+    /// <summary>Overload of <see cref="RunVaultOperationAsync{T}(Func{T})"/> for operations without a result</summary>
     private Task RunVaultOperationAsync(Action operation) =>
         RunVaultOperationAsync(() => { operation(); return true; });
 
-    // ---------------- password analysis ----------------
+    // Password analysis
 
     private HashSet<Guid>? _attentionFilter;
 
-    /// <summary>Runs the local password analysis and shows the report, applying the chosen follow-up action.</summary>
+    /// <summary>Runs the local password analysis and shows the report, applying the chosen follow-up action</summary>
     private void Analyze_Click(object sender, RoutedEventArgs e)
     {
         if (_vault is null) return;
@@ -407,7 +498,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Filters the entry list to a set of ids that need attention (or clears the filter).</summary>
+    /// <summary>Filters the entry list to a set of ids that need attention (or clears the filter)</summary>
     private void SetAttentionFilter(HashSet<Guid>? ids)
     {
         _attentionFilter = ids is { Count: > 0 } ? new HashSet<Guid>(ids) : null;
@@ -417,19 +508,19 @@ public partial class MainWindow
         RefreshList(EntriesList.SelectedItem as VaultEntry);
     }
 
-    /// <summary>Clears the attention filter.</summary>
+    /// <summary>Clears the attention filter</summary>
     private void ClearAttentionFilter_Click(object sender, RoutedEventArgs e) => SetAttentionFilter(null);
 
-    /// <summary>A new password from the generator settings (empty if generation fails).</summary>
+    /// <summary>A new password from the generator settings (empty if generation fails)</summary>
     private string TryGeneratePassword()
     {
         try { return CreateGenerator().Generate(); }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException) { return ""; }
     }
 
-    // ---------------- forgotten password: secure vault wipe ----------------
+    // Forgotten password: secure vault wipe
 
-    /// <summary>Securely erases the vault after typed confirmation, then shows the create screen.</summary>
+    /// <summary>Securely erases the vault after typed confirmation, then shows the create screen</summary>
     private async void EraseVault_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new ConfirmEraseDialog(this);
@@ -454,7 +545,7 @@ public partial class MainWindow
 
             ShowLocked(null); // the vault no longer exists → the create-new view is shown
             LockHint.Text = $"The old vault was overwritten and erased ({files} file{(files == 1 ? "" : "s")}). " +
-                            $"Choose a new master password (at least {MasterPasswordPolicy.MinLength} characters) " +
+                            $"Choose a new master password ({MasterPasswordPolicy.LengthText}) " +
                             "to create a new, empty vault.";
             MasterBox.Focus();
         }
@@ -466,16 +557,16 @@ public partial class MainWindow
         }
     }
 
-    // ---------------- device binding (PC/account) ----------------
+    // Device binding (PC/account)
 
-    /// <summary>Shows the export-device-key button only when the open vault is device-bound.</summary>
+    /// <summary>Shows the export-device-key button only when the open vault is device-bound</summary>
     private void UpdateDeviceBindingUi()
     {
         bool bound = _vault is not null && _vault.IsDeviceBound;
         ExportDeviceKeyButton.Visibility = bound ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    /// <summary>Exports the device key (master-password-encrypted) for migration/recovery.</summary>
+    /// <summary>Exports the device key (master-password-encrypted) for migration/recovery</summary>
     private async void ExportDeviceKey_Click(object sender, RoutedEventArgs e)
     {
         if (_vault is null || !_vault.IsDeviceBound || IsVaultBusy) return;
@@ -521,7 +612,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Imports a device key on the locked screen so a device-bound vault can be opened here.</summary>
+    /// <summary>Imports a device key on the locked screen so a device-bound vault can be opened here</summary>
     private async void ImportDeviceKey_Click(object sender, RoutedEventArgs e)
     {
         string pw = MasterBox.Password;
@@ -557,9 +648,9 @@ public partial class MainWindow
         }
     }
 
-    // ---------------- tuning Argon2 to this computer ----------------
+    // Tuning Argon2 to this computer
 
-    /// <summary>Re-benchmarks Argon2id (chosen time or Maximum) and re-encrypts the vault, keeping PIM and binding.</summary>
+    /// <summary>Re-benchmarks Argon2id (chosen time or Maximum) and re-encrypts the vault, keeping PIM and binding</summary>
     private async void TuneKdf_Click(object sender, RoutedEventArgs e)
     {
         if (_vault is null || IsVaultBusy) return;
@@ -577,6 +668,19 @@ public partial class MainWindow
         string pw = prompt.Password;
         bool maximum = prompt.Maximum;
         int seconds = prompt.TargetSeconds;
+
+        // a weak master password keeps its extra work: the new unlock time * PIM must not drop below the requirement
+        // (applies even after the safety limits were turned back on – the password is still weak)
+        double required = MasterPasswordPolicy.RequiredSecondsPerGuess(pw);
+        if (required > 0 && !maximum && seconds * vault.PimMultiplier < required)
+        {
+            int needSeconds = Argon2Calibrator.TargetChoicesSeconds.FirstOrDefault(c => c * vault.PimMultiplier >= required);
+            ShowEntryStatus(needSeconds > 0
+                ? $"Your master password is weak, so each guess must cost at least {required:0} s: choose an unlock time of at least {needSeconds} s (or Maximum), or first raise the PIM (Change password / PIM…)."
+                : $"Your master password is weak, so each guess must cost at least {required:0} s: choose Maximum, raise the PIM (Change password / PIM…) or change to a stronger password.",
+                error: true);
+            return;
+        }
         if (!EntropyDialog.EnsureFresh(this, "the new salt of your vault")) return;
         var before = vault.KdfInfo;
         ShowEntryStatus(maximum
@@ -585,6 +689,7 @@ public partial class MainWindow
         try
         {
             var result = await RunVaultOperationAsync(() => vault.TuneToThisComputer(pw, seconds * 1000.0, maximum));
+            _secondsPerGuess = result.EstimatedMs / 1000.0 * vault.PimMultiplier;
             EntropyPool.MarkConsumed();
             _throttle.Reset();
             if (!maximum)
@@ -627,33 +732,49 @@ public partial class MainWindow
         }
     }
 
-    // ---------------- master password change ----------------
+    // Master password change
 
-    /// <summary>Changes the master password and re-encrypts the vault with a fresh salt.</summary>
+    /// <summary>Changes the master password and re-encrypts the vault with a fresh salt</summary>
     private async void ChangeMaster_Click(object sender, RoutedEventArgs e)
     {
         if (_vault is null || IsVaultBusy) return;
-        var dlg = new ChangePasswordDialog(this);
+        int currentPim = _vault.PimMultiplier;
+        // cost of one PIM step on this PC (the Argon2id settings are kept by the change, only the PIM may differ)
+        double? perPimStep = _secondsPerGuess / currentPim;
+        var dlg = new ChangePasswordDialog(this, _vault.UsesPim,
+            (pw, newPim) => AssessNewMasterPassword(pw, newPim ?? currentPim, perPimStep, newPim is not null && newPim < currentPim));
         if (dlg.ShowDialog() != true) return;
 
         var vault = _vault;
         if (vault is null) return; // the vault locked in the meantime
-        string current = dlg.CurrentPassword, newPassword = dlg.NewPassword;
+        string current = dlg.CurrentPassword;
+        string newPassword = dlg.NewPassword ?? current;
+        int newPim = dlg.NewPim ?? currentPim;
+        bool passwordChanged = dlg.NewPassword is not null, pimChanged = dlg.NewPim is { } np && np != currentPim;
+        if (!passwordChanged && !pimChanged)
+        {
+            ShowEntryStatus("Nothing was changed – the new PIM is the same as the current one.");
+            return;
+        }
         if (!EntropyDialog.EnsureFresh(this, "the new salt of your vault")) return;
 
-        ShowEntryStatus("Changing master password…");
+        string what = passwordChanged && pimChanged ? "master password and PIM" : passwordChanged ? "master password" : "PIM";
+        ShowEntryStatus($"Changing the {what}…");
         try
         {
-            await RunVaultOperationAsync(() => vault.ChangeMasterPassword(current, newPassword));
+            await RunVaultOperationAsync(() => vault.ChangeMasterPasswordAndPim(current, newPassword, newPim));
             EntropyPool.MarkConsumed();
             _throttle.Reset();
-            Log.Info("Master password changed, vault re-encrypted with a new salt");
-            ShowEntryStatus("Master password changed ✓");
+            if (perPimStep is { } step) _secondsPerGuess = step * vault.PimMultiplier;
+            Log.Info("Vault {What} changed, vault re-encrypted with a new salt", what); // the PIM value is never logged
+            ShowEntryStatus($"{char.ToUpper(what[0])}{what[1..]} changed ✓");
             AppMessageBox.Show(this,
-                "The master password was changed and the vault was re-encrypted with a fresh salt.\n\n" +
-                "Old header backups and vault backups still use the OLD password. " +
-                "Create a new header backup and vault backup now.",
-                "Master password changed", MessageBoxButton.OK, MessageBoxImage.Information);
+                $"The {what} was changed and the vault was re-encrypted with a fresh salt.\n\n" +
+                "Header backups, vault backups (also the automatic ones made before now) and exported device keys still use the " +
+                "OLD password and PIM. Create a new header backup and vault backup now" +
+                (vault.UsesPim ? ", and export the device key again (Export device key…)." : ".") +
+                (pimChanged ? "\n\nFrom now on, unlock with the NEW PIM." : ""),
+                $"{char.ToUpper(what[0])}{what[1..]} changed", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (WrongPasswordException)
         {
@@ -665,33 +786,33 @@ public partial class MainWindow
         }
         catch (ObjectDisposedException)
         {
-            ShowEntryStatus("The vault was locked before the change finished – the password was NOT changed.", error: true);
+            ShowEntryStatus($"The vault was locked before the change finished – the {what} was NOT changed.", error: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            ShowEntryStatus("Could not save the vault – the password was NOT changed: " + ex.Message, error: true);
+            ShowEntryStatus($"Could not save the vault – the {what} was NOT changed: " + ex.Message, error: true);
         }
     }
 
-    // ---------------- password health overview ----------------
+    // Password health overview
 
 
-    /// <summary>Strength level 0–5 – same thresholds as the generator rating (Rate).</summary>
+    /// <summary>Strength level 0–5 – same thresholds as the generator rating (Rate)</summary>
     private static int StrengthLevel(double bits) => bits switch
     {
         < 28 => 0, < 40 => 1, < 60 => 2, < 80 => 3, < 100 => 4, _ => 5
     };
 
-    /// <summary>Minimum required entropy – critical accounts have a stricter threshold.</summary>
+    /// <summary>Minimum required entropy – critical accounts have a stricter threshold</summary>
     private static double RequiredBits(bool critical) => VaultAnalyzer.RequiredBits(critical);
 
-    /// <summary>Re-evaluates the entry password info when the Critical flag changes.</summary>
+    /// <summary>Re-evaluates the entry password info when the Critical flag changes</summary>
     private void CriticalCheck_Changed(object sender, RoutedEventArgs e) => UpdateEntryPasswordInfo();
     private static Brush WarningBrush => ThemeManager.Brush("WarningBrush");
     private static Brush GoodBrush => ThemeManager.Brush("SuccessBrush");
 
-    /// <summary>Counts of items, reused and weak passwords – shown under the search box.</summary>
-    /// <summary>Updates the vault health summary line under the search box.</summary>
+    /// <summary>Counts of items, reused and weak passwords – shown under the search box</summary>
+    /// <summary>Updates the vault health summary line under the search box</summary>
     private void UpdateVaultHealth()
     {
         if (_vault is null) { VaultHealthText.Text = ""; return; }
@@ -723,7 +844,7 @@ public partial class MainWindow
         VaultHealthText.Foreground = reused + weak > 0 ? WarningBrush : GoodBrush;
     }
 
-    /// <summary>Estimates the entry password strength and warns if the same password is reused in other entries.</summary>
+    /// <summary>Estimates the entry password strength and warns if the same password is reused in other entries</summary>
     private void UpdateEntryPasswordInfo()
     {
         string pw = EntryPassword;
@@ -758,9 +879,9 @@ public partial class MainWindow
         EntryPasswordInfo.Foreground = brush;
     }
 
-    // ---------------- auto-lock ----------------
+    // Auto-lock
 
-    /// <summary>Subscribes to session-switch and power-mode events for auto-lock/clear.</summary>
+    /// <summary>Subscribes to session-switch and power-mode events for auto-lock/clear</summary>
     private void HookSystemEvents()
     {
         SystemEvents.SessionSwitch += OnSessionSwitch;
@@ -768,7 +889,7 @@ public partial class MainWindow
         StateChanged += OnWindowStateChanged;
     }
 
-    /// <summary>Unsubscribes from the system events.</summary>
+    /// <summary>Unsubscribes from the system events</summary>
     private void UnhookSystemEvents()
     {
         // SystemEvents are static – without unsubscribing the window would stay in memory
@@ -777,7 +898,7 @@ public partial class MainWindow
         StateChanged -= OnWindowStateChanged;
     }
 
-    /// <summary>Auto-locks the vault and clears generated passwords on Windows lock/logoff.</summary>
+    /// <summary>Auto-locks the vault and clears generated passwords on Windows lock/logoff</summary>
     private void OnSessionSwitch(object? sender, SessionSwitchEventArgs e)
     {
         if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionLogoff
@@ -789,7 +910,7 @@ public partial class MainWindow
             });
     }
 
-    /// <summary>Auto-locks the vault and clears generated passwords when the system suspends.</summary>
+    /// <summary>Auto-locks the vault and clears generated passwords when the system suspends</summary>
     private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
     {
         if (e.Mode == PowerModes.Suspend)
@@ -800,7 +921,7 @@ public partial class MainWindow
             });
     }
 
-    /// <summary>Clears generated passwords when the window is minimized.</summary>
+    /// <summary>Clears generated passwords when the window is minimized</summary>
     private void OnWindowStateChanged(object? sender, EventArgs e)
     {
         if (WindowState != WindowState.Minimized) return;
@@ -808,22 +929,22 @@ public partial class MainWindow
         if (_vault is not null && _presetFile.LockOnMinimize) LockVault("The vault was locked when the window was minimized.");
     }
 
-    // ---------------- screen-capture protection ----------------
+    // Screen-capture protection
 
     [DllImport("user32.dll", SetLastError = true)]
-    /// <summary>P/Invoke: sets the window display affinity (used to exclude from screen capture).</summary>
+    /// <summary>P/Invoke: sets the window display affinity (used to exclude from screen capture)</summary>
     private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
 
     private const uint WDA_NONE = 0x0, WDA_MONITOR = 0x1, WDA_EXCLUDEFROMCAPTURE = 0x11;
 
-    /// <summary>Applies screen-capture protection once the window handle exists.</summary>
+    /// <summary>Applies screen-capture protection once the window handle exists</summary>
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
         ApplyCaptureProtection(_presetFile.CaptureProtection);
     }
 
-    /// <summary>Applies or removes screen-capture protection for the main window.</summary>
+    /// <summary>Applies or removes screen-capture protection for the main window</summary>
     private void ApplyCaptureProtection(bool on)
     {
         if (new WindowInteropHelper(this).Handle == IntPtr.Zero) return;
@@ -831,10 +952,10 @@ public partial class MainWindow
         ApplyCaptureProtection(this, on);
     }
 
-    /// <summary>True when screen-capture protection is on (Settings › Privacy); dialogs that show secrets follow it.</summary>
+    /// <summary>True when screen-capture protection is on (Settings -> Privacy); dialogs that show secrets follow it</summary>
     internal bool IsCaptureProtectionOn => _presetFile.CaptureProtection;
 
-    /// <summary>Windows 10 2004+: the window is fully excluded from screenshots / recording / screen sharing. Older Windows: a black area is captured instead of the window content. Call once the window handle exists.</summary>
+    /// <summary>Windows 10 2004+: the window is fully excluded from screenshots / recording / screen sharing</summary>
     internal static void ApplyCaptureProtection(Window window, bool on)
     {
         var hwnd = new WindowInteropHelper(window).Handle;
@@ -848,9 +969,9 @@ public partial class MainWindow
             SetWindowDisplayAffinity(hwnd, WDA_MONITOR);
     }
 
-    // ---------------- backups ----------------
+    // Backups
 
-    /// <summary>Exports an encrypted header backup (salt + KDF parameters) after confirming the master password.</summary>
+    /// <summary>Exports an encrypted header backup (salt + KDF parameters) after confirming the master password</summary>
     private async void BackupHeader_Click(object sender, RoutedEventArgs e)
     {
         if (_vault is null || IsVaultBusy) return;
@@ -893,7 +1014,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Saves a copy of the whole encrypted vault file as a backup.</summary>
+    /// <summary>Saves a copy of the whole encrypted vault file as a backup</summary>
     private void BackupVault_Click(object sender, RoutedEventArgs e)
     {
         if (_vault is null || IsVaultBusy) return;
@@ -920,7 +1041,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Locked screen: replaces (or on a new PC creates) the vault from a backup.</summary>
+    /// <summary>Locked screen: replaces (or on a new PC creates) the vault from a backup</summary>
     private async void RestoreVault_Click(object sender, RoutedEventArgs e)
     {
         if (UpdateLockout()) return;
@@ -957,7 +1078,7 @@ public partial class MainWindow
             await Task.Run(() => Vault.RestoreFromBackup(vaultPath, backupPath, pw, pim));
             Log.Warn("Vault replaced with a backup (previous file kept as .before-restore)");
             LockError.Text = "";
-            Unlock_Click(sender, e); // the password is still in the field – unlock the restored vault directly
+            Unlock_Click(sender, e); // the password is still in the field
         }
         catch (WrongPasswordException)
         {
@@ -971,7 +1092,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Unlocked vault: merges entries from a backup into the current vault.</summary>
+    /// <summary>Unlocked vault: merges entries from a backup into the current vault</summary>
     private async void ImportFromBackup_Click(object sender, RoutedEventArgs e)
     {
         if (_vault is null || IsVaultBusy) return;
@@ -1023,7 +1144,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Locked screen: VeraCrypt-style header tool – checks the vault header against a header backup without changing anything, or restores the header from it (then unlocks).</summary>
+    /// <summary>Locked screen: VeraCrypt-style header tool – checks the vault header against a header backup without changing anything, or restores the header from it (then unlocks)</summary>
     private async void RestoreHeader_Click(object sender, RoutedEventArgs e)
     {
         if (UpdateLockout()) return;
@@ -1048,7 +1169,7 @@ public partial class MainWindow
             await Task.Run(() => Vault.RestoreHeader(vaultPath, backupPath, pw, pim));
             Log.Warn("Vault header restored from a backup");
             LockError.Text = "";
-            Unlock_Click(sender, e); // the password is in the field – unlock directly
+            Unlock_Click(sender, e); // the password is in the field
         }
         catch (WrongPasswordException)
         {
@@ -1061,7 +1182,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Runs the read-only header check for <see cref="HeaderToolsDialog"/> and returns a readable report. Wrong passwords count toward the unlock throttle.</summary>
+    /// <summary>Runs the read-only header check for <see cref="HeaderToolsDialog"/> and returns a readable report</summary>
     private async Task<string> CheckHeaderAsync(string backupPath, string pw, int pim)
     {
         if (_throttle.RemainingLockout > TimeSpan.Zero)
@@ -1088,7 +1209,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Turns a header-check result into a short report with a recommendation.</summary>
+    /// <summary>Turns a header-check result into a short report with a recommendation</summary>
     private static string FormatHeaderReport(Vault.HeaderCheckReport r)
     {
         var lines = new List<string>
@@ -1121,9 +1242,9 @@ public partial class MainWindow
         return string.Join("\n", lines);
     }
 
-    // ---------------- entry list ----------------
+    // Entry list
 
-    /// <summary>Rebuilds the entry list (search + attention filter) and optionally selects one.</summary>
+    /// <summary>Rebuilds the entry list (search + attention filter) and optionally selects one</summary>
     private void RefreshList(VaultEntry? select = null)
     {
         if (_vault is null) return;
@@ -1152,16 +1273,16 @@ public partial class MainWindow
     private void Search_TextChanged(object sender, TextChangedEventArgs e) =>
         RefreshList(EntriesList.SelectedItem as VaultEntry);
 
-    /// <summary>Loads the selected entry into the editor.</summary>
+    /// <summary>Loads the selected entry into the editor</summary>
     private void EntriesList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressSelection) return;
         if (EntriesList.SelectedItem is VaultEntry entry) LoadEntry(entry);
     }
 
-    // ---------------- editor ----------------
+    // Editor
 
-    /// <summary>Loads an existing entry into the editor fields.</summary>
+    /// <summary>Loads an existing entry into the editor fields</summary>
     private void LoadEntry(VaultEntry entry)
     {
         _editing = entry;
@@ -1176,7 +1297,7 @@ public partial class MainWindow
         EntryInfoText.Text = $"Created {entry.Created:yyyy-MM-dd HH:mm}  ·  modified {entry.Modified:yyyy-MM-dd HH:mm}";
     }
 
-    /// <summary>Starts editing a new (unsaved) entry, optionally pre-filled with a password.</summary>
+    /// <summary>Starts editing a new (unsaved) entry, optionally pre-filled with a password</summary>
     private void StartNewEntry(string password)
     {
         _editing = null;
@@ -1191,7 +1312,7 @@ public partial class MainWindow
         TitleBox.Focus();
     }
 
-    /// <summary>Clears the editor fields.</summary>
+    /// <summary>Clears the editor fields</summary>
     private void ClearEditor()
     {
         EditorTitle.Text = "";
@@ -1202,10 +1323,10 @@ public partial class MainWindow
         EntryInfoText.Text = "";
     }
 
-    /// <summary>Starts a new, empty entry.</summary>
+    /// <summary>Starts a new, empty entry</summary>
     private void NewEntry_Click(object sender, RoutedEventArgs e) => StartNewEntry("");
 
-    /// <summary>Validates and saves the editor entry, then persists the vault and offers the next entry.</summary>
+    /// <summary>Validates and saves the editor entry, then persists the vault and offers the next entry</summary>
     private void SaveEntry_Click(object sender, RoutedEventArgs e)
     {
         if (_vault is null) return;
@@ -1272,7 +1393,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Deletes the selected entry after confirmation and persists the vault.</summary>
+    /// <summary>Deletes the selected entry after confirmation and persists the vault</summary>
     private void DeleteEntry_Click(object sender, RoutedEventArgs e)
     {
         if (_vault is null || _editing is null) return;
@@ -1290,7 +1411,7 @@ public partial class MainWindow
         ShowEntryStatus("Deleted");
     }
 
-    /// <summary>Saves the vault to disk, showing an error and returning false on failure.</summary>
+    /// <summary>Saves the vault to disk, showing an error and returning false on failure</summary>
     private bool TrySaveVault()
     {
         try
@@ -1308,19 +1429,19 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Copies the entry username to the clipboard.</summary>
+    /// <summary>Copies the entry username to the clipboard</summary>
     private void CopyUser_Click(object sender, RoutedEventArgs e)
     {
         if (CopySecure(UserBox.Text)) ShowEntryStatus("Username copied ✓");
     }
 
-    /// <summary>Copies the entry password to the clipboard (auto-clearing).</summary>
+    /// <summary>Copies the entry password to the clipboard (auto-clearing)</summary>
     private void CopyEntryPassword_Click(object sender, RoutedEventArgs e)
     {
-        if (CopySecure(EntryPassword)) ShowEntryStatus($"Password copied ✓ (cleared in {ClipboardClearSeconds} s)");
+        if (CopySecure(EntryPassword)) ShowEntryStatus($"Password copied ✓ ({ClipboardClearText})");
     }
 
-    /// <summary>Fills the entry password with a freshly generated one.</summary>
+    /// <summary>Fills the entry password with a freshly generated one</summary>
     private void GenerateEntryPassword_Click(object sender, RoutedEventArgs e)
     {
         try
@@ -1333,7 +1454,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>The "Save to vault" button on the Generator tab.</summary>
+    /// <summary>The "Save to vault" button on the Generator tab</summary>
     private void SaveToVault_Click(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrEmpty(_current)) return;
@@ -1353,12 +1474,12 @@ public partial class MainWindow
         }
     }
 
-    // ---------------- show / hide password ----------------
+    // Show / hide password
 
     private string EntryPassword =>
         ShowPasswordCheck.IsChecked == true ? EntryPasswordText.Text : EntryPasswordBox.Password;
 
-    /// <summary>Sets the entry password field (plain or masked) and updates its info.</summary>
+    /// <summary>Sets the entry password field (plain or masked) and updates its info</summary>
     private void SetEntryPassword(string pw)
     {
         _syncingPassword = true;
@@ -1368,7 +1489,7 @@ public partial class MainWindow
         UpdateEntryPasswordInfo();
     }
 
-    /// <summary>Syncs the masked password box into state and updates the info.</summary>
+    /// <summary>Syncs the masked password box into state and updates the info</summary>
     private void EntryPasswordBox_PasswordChanged(object sender, RoutedEventArgs e)
     {
         if (_syncingPassword) return;
@@ -1378,7 +1499,7 @@ public partial class MainWindow
         UpdateEntryPasswordInfo();
     }
 
-    /// <summary>Syncs the visible password text box into state and updates the info.</summary>
+    /// <summary>Syncs the visible password text box into state and updates the info</summary>
     private void EntryPasswordText_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (_syncingPassword) return;
@@ -1388,7 +1509,7 @@ public partial class MainWindow
         UpdateEntryPasswordInfo();
     }
 
-    /// <summary>Toggles between the masked and visible entry password fields.</summary>
+    /// <summary>Toggles between the masked and visible entry password fields</summary>
     private void ShowPassword_Changed(object sender, RoutedEventArgs e)
     {
         bool show = ShowPasswordCheck.IsChecked == true;
@@ -1396,7 +1517,7 @@ public partial class MainWindow
         EntryPasswordBox.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    /// <summary>Shows a transient status message in the editor (red when an error).</summary>
+    /// <summary>Shows a transient status message in the editor (red when an error)</summary>
     private void ShowEntryStatus(string msg, bool error = false)
     {
         EntryStatusText.Text = msg;
@@ -1405,9 +1526,9 @@ public partial class MainWindow
         _entryStatusTimer.Start();
     }
 
-    // ---------------- secure clipboard ----------------
+    // Secure clipboard
 
-    /// <summary>Copies text so it is not stored in clipboard history (Win+V) or the cloud, and clears it after <see cref="ClipboardClearSeconds"/> s (if still present).</summary>
+    /// <summary>Copies text so it is not stored in clipboard history (Win+V) or the cloud, and clears it after <see cref="ClipboardClearSeconds"/> s (if still present)</summary>
     private bool CopySecure(string text)
     {
         if (string.IsNullOrEmpty(text)) return false;
@@ -1431,7 +1552,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Clears the clipboard only if it still holds the value this app copied.</summary>
+    /// <summary>Clears the clipboard only if it still holds the value this app copied</summary>
     private void ClearClipboardIfOurs()
     {
         _clipboardTimer.Stop();
@@ -1441,17 +1562,50 @@ public partial class MainWindow
             if (Clipboard.ContainsText() && Clipboard.GetText() == _clipboardValue)
                 Clipboard.Clear();
         }
-        catch (ExternalException) { /* another app holds the clipboard – ignore */ }
+        catch (ExternalException) { /* another app holds the clipboard */ }
         _clipboardValue = null;
     }
 
-    // ---------------- window ----------------
+    /// <summary>Change master password / PIM: a password below the policy (new, or the current one kept) needs the resulting cost per guess – the kept Argon2id settings * the (new) PIM – to reach the required seconds</summary>
+    private static (string? Problem, string? Info) AssessNewMasterPassword(string pw, int pim, double? secondsPerPimStep, bool loweringPim)
+    {
+        double required = MasterPasswordPolicy.RequiredSecondsPerGuess(pw);
+        if (secondsPerPimStep is not { } step)
+            return (required > 0 || loweringPim
+                ? "The cost per guess of this vault is not known yet – lock and unlock the vault once, then try again."
+                : null, null);
 
-    /// <summary>Global shortcuts (Ctrl+L lock, Ctrl+C/S/N) and idle-timer refresh.</summary>
+        double perGuess = step * pim;
+        string estimate = OfflineCrackEstimate.Describe(MasterPasswordPolicy.EstimateBits(pw), perGuess,
+            "the vault file and this PC's device secret");
+        if (required > 0 && perGuess < required)
+        {
+            int needPim = (int)Math.Ceiling(required / step);
+            return ((needPim <= Vault.MaxPim
+                        ? $"This password is weak, so each guess must cost at least {required:0} s of Argon2id work. PIM {pim} gives " +
+                          $"≈ {perGuess:0.#} s on this PC – use a PIM of at least {needPim}"
+                        : $"This password is weak, so each guess must cost at least {required:0} s – more than PIM {Vault.MaxPim} gives " +
+                          "with the current settings. First use “Tune to this PC…” with a longer unlock time") +
+                     ", or choose a stronger password.", estimate);
+        }
+        return (null, estimate);
+    }
+
+    // Window
+
+    /// <summary>Global shortcuts (Ctrl+L lock, Ctrl+C/S/N) and idle-timer refresh</summary>
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (_vault is not null && !IsVaultBusy) { _autoLockTimer.Stop(); _autoLockTimer.Start(); }
         TouchGeneratorIdleTimer();
+
+        // F1 – help for the current screen
+        if (e.Key == Key.F1 && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            ShowHelp(CurrentHelpTopic());
+            e.Handled = true;
+            return;
+        }
 
         if (Keyboard.Modifiers == ModifierKeys.Control)
         {
@@ -1494,14 +1648,14 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Refreshes the generator idle timer on mouse activity.</summary>
+    /// <summary>Refreshes the generator idle timer on mouse activity</summary>
     private void Window_PreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
         if (_vault is not null && !IsVaultBusy) { _autoLockTimer.Stop(); _autoLockTimer.Start(); }
         TouchGeneratorIdleTimer();
     }
 
-    /// <summary>On close: checkpoints the throttle, clears secrets, and saves last settings.</summary>
+    /// <summary>On close: checkpoints the throttle, clears secrets, and saves last settings</summary>
     private void Window_Closing(object? sender, CancelEventArgs e)
     {
         if (IsVaultBusy)
@@ -1513,6 +1667,8 @@ public partial class MainWindow
         }
         _throttle.Checkpoint(); // record the served wait time
         SaveLastSettings();     // the generator restores these settings on next launch
+        if (!OfferPlainExportCleanup()) { e.Cancel = true; return; }
+        HelpWindow.CloseIfOpen();
         ClearGeneratedPasswords("Closing");
         _pendingPassword = null;
         UnhookSystemEvents();

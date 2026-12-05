@@ -3,46 +3,42 @@ using System.Security.Cryptography;
 
 namespace Phrasia;
 
-/// <summary>Argon2id parameters stored in the vault header (formats v5/v6/v7).</summary>
+/// <summary>Argon2id parameters stored in the vault header (formats v5/v6/v7)</summary>
 public sealed record Argon2Params(int MemoryKiB, int Passes, int Lanes)
 {
-    /// <summary>Floor – never weaker than format v4 (RFC 9106, second recommended option).</summary>
+    /// <summary>Floor – never weaker than format v4 (RFC 9106, second recommended option)</summary>
     public static readonly Argon2Params Floor = new(64 * 1024, 3, 4);
 
-    /// <summary>Upper bound on memory read from a file (a tampered file must not exhaust RAM). 1 GiB.</summary>
+    /// <summary>Upper bound on memory read from a file (a tampered file must not exhaust RAM)</summary>
     public const int MaxMemoryKiB = 1024 * 1024;
-    /// <summary>Upper bound on passes read from a file.</summary>
+    /// <summary>Upper bound on passes read from a file</summary>
     public const int MaxPasses = 20;
-    /// <summary>Upper bound on lanes read from a file.</summary>
+    /// <summary>Upper bound on lanes read from a file</summary>
     public const int MaxLanes = 16;
 
-    /// <summary>True if the parameters are within safe, sane ranges (validates untrusted header values).</summary>
+    /// <summary>True if the parameters are within safe, sane ranges (validates untrusted header values)</summary>
     public bool IsPlausible =>
         MemoryKiB >= Floor.MemoryKiB && MemoryKiB <= MaxMemoryKiB && MemoryKiB % 1024 == 0 &&
         Passes >= Floor.Passes && Passes <= MaxPasses &&
         Lanes >= 1 && Lanes <= MaxLanes && MemoryKiB >= 8 * Lanes;
 
-    /// <summary>Human-readable description, e.g. "Argon2id 256 MiB, 3 passes, 8 lanes".</summary>
+    /// <summary>Human-readable description, e.g. "Argon2id 256 MiB, 3 passes, 8 lanes"</summary>
     public override string ToString() => $"Argon2id {MemoryKiB / 1024} MiB, {Passes} passes, {Lanes} lanes";
 }
 
-/// <summary>Result of a calibration run: chosen parameters, estimated unlock time, and a reason string.</summary>
+/// <summary>Result of a calibration run: chosen parameters, estimated unlock time, and a reason string</summary>
 public sealed record CalibrationResult(Argon2Params Params, double EstimatedMs, string Reason);
 
-/// <summary>
-/// Tunes Argon2id to this computer: as much memory as RAM allows, lanes by core count, and enough passes
-/// so unlocking takes about <see cref="TargetMs"/> (default 1 s, up to 10 s). Never goes below
-/// <see cref="Argon2Params.Floor"/>.
-/// </summary>
+/// <summary>Tunes Argon2id to this computer: as much memory as RAM allows, lanes by core count, and enough passes so unlocking takes about <see cref="TargetMs"/> (default 1 s, up to 10 s)</summary>
 public static class Argon2Calibrator
 {
-    /// <summary>Default target unlock time in milliseconds.</summary>
+    /// <summary>Default target unlock time in milliseconds</summary>
     public const double DefaultTargetMs = 1000;
-    /// <summary>Minimum target (shorter is disallowed – it would only weaken below the floor).</summary>
+    /// <summary>Minimum target (shorter is disallowed – it would only weaken below the floor)</summary>
     public const double MinTargetMs = 1000;
-    /// <summary>Maximum target unlock time in milliseconds.</summary>
+    /// <summary>Maximum target unlock time in milliseconds</summary>
     public const double MaxTargetMs = 10000;
-    /// <summary>Target choices offered in the UI (seconds).</summary>
+    /// <summary>Target choices offered in the UI (seconds)</summary>
     public static readonly int[] TargetChoicesSeconds = { 1, 2, 3, 5, 10 };
 
     private static readonly int[] MemoryTiersMiB = { 1024, 512, 256, 128, 64 };
@@ -50,7 +46,7 @@ public static class Argon2Calibrator
 
     private static double _targetMs = DefaultTargetMs;
 
-    /// <summary>Target unlock time in ms (clamped to 1–10 s). Used by create, upgrade, change-password and tune.</summary>
+    /// <summary>Target unlock time in ms (clamped to 1–10 s)</summary>
     public static double TargetMs
     {
         get { lock (Lock) return _targetMs; }
@@ -66,18 +62,22 @@ public static class Argon2Calibrator
         }
     }
 
-    /// <summary>Timing function – real Argon2id in the app, a stub in tests.</summary>
+    /// <summary>Timing function – real Argon2id in the app, a stub in tests</summary>
     internal static Func<Argon2Params, double> Measure = MeasureArgon2;
 
-    /// <summary>Available physical memory – overridable in tests.</summary>
+    /// <summary>Available physical memory – overridable in tests</summary>
     internal static Func<long> AvailableMemoryBytes = () => GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
-    /// <summary>Logical processor count – overridable in tests.</summary>
+    /// <summary>Logical processor count – overridable in tests</summary>
     internal static Func<int> ProcessorCount = () => Environment.ProcessorCount;
 
     private static CalibrationResult? _cached;
     private static readonly object Lock = new();
 
-    /// <summary>Returns the cached calibration for the current target; <paramref name="force"/> re-measures.</summary>
+    /// <summary>The cached calibration for the current target, or null if this PC has not been measured yet (never measures – safe to call from the UI thread)</summary>
+    public static CalibrationResult? TryGetCached() =>
+        Volatile.Read(ref _cached); // no lock: a running calibration holds it for seconds and the UI must not wait
+
+    /// <summary>Returns the cached calibration for the current target; <paramref name="force"/> re-measures</summary>
     public static CalibrationResult Calibrate(bool force = false)
     {
         lock (Lock)
@@ -88,7 +88,7 @@ public static class Argon2Calibrator
         }
     }
 
-    /// <summary>Picks memory/lanes/passes so a measured Argon2id run lands near <paramref name="targetMs"/>.</summary>
+    /// <summary>Picks memory/lanes/passes so a measured Argon2id run lands near <paramref name="targetMs"/></summary>
     private static CalibrationResult RunCalibration(double targetMs)
     {
         var floor = Argon2Params.Floor;
@@ -122,11 +122,7 @@ public static class Argon2Calibrator
         return new CalibrationResult(result, perPass * passes, reason);
     }
 
-    /// <summary>
-    /// Hardest settings this computer can bear: as much memory as RAM allows (up to 1 GiB), lanes up to the
-    /// core count (max 16) and the maximum passes. Ignores the target time – for very fast PCs where even
-    /// 10 s is "too little". Unlocking then takes longer.
-    /// </summary>
+    /// <summary>Hardest settings this computer can bear: as much memory as RAM allows (up to 1 GiB), lanes up to the core count (max 16) and the maximum passes</summary>
     public static CalibrationResult CalibrateMaximum()
     {
         var floor = Argon2Params.Floor;
@@ -147,7 +143,7 @@ public static class Argon2Calibrator
         return new CalibrationResult(p, ms, reason);
     }
 
-    /// <summary>Measures the wall-clock time of one real Argon2id derivation with the given parameters.</summary>
+    /// <summary>Measures the wall-clock time of one real Argon2id derivation with the given parameters</summary>
     private static double MeasureArgon2(Argon2Params p)
     {
         var salt = RandomNumberGenerator.GetBytes(32);

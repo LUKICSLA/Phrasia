@@ -6,46 +6,41 @@ using System.Xml.Linq;
 
 namespace Phrasia;
 
-/// <summary>What to carry over from the source into each item's note.</summary>
+/// <summary>What to carry over from the source into each item's note</summary>
 public sealed record ImportOptions(bool IncludeGroup = true, bool IncludeCustomFields = true);
 
-/// <summary>Result of reading an export or database – nothing is in the vault yet.</summary>
+/// <summary>Result of reading an export or database – nothing is in the vault yet</summary>
 public sealed class ImportResult
 {
     public List<VaultEntry> Entries { get; } = new();
-    /// <summary>Human-readable source ("KeePass 4.1 database (Argon2d …, ChaCha20)", "CSV (Bitwarden)" …).</summary>
+    /// <summary>Human-readable source ("KeePass 4.1 database (Argon2d …, ChaCha20)", "CSV (Bitwarden)" …)</summary>
     public string Source { get; set; } = "";
-    /// <summary>Items in the KeePass recycle bin – not imported.</summary>
+    /// <summary>Items in the KeePass recycle bin – not imported</summary>
     public int RecycleBinSkipped { get; set; }
-    /// <summary>File attachments – Phrasia has no attachments, they are only listed in the note.</summary>
+    /// <summary>File attachments – Phrasia has no attachments, they are only listed in the note</summary>
     public int AttachmentsSkipped { get; set; }
-    /// <summary>Completely empty items / rows that were ignored.</summary>
+    /// <summary>Completely empty items / rows that were ignored</summary>
     public int EmptySkipped { get; set; }
 }
 
-/// <summary>
-/// Reads KeePass 2 databases (.kdbx), KeePass / KeePassXC XML exports, and CSV exports of KeePass, KeePassXC,
-/// Bitwarden, Proton Pass, 1Password, Chrome / Edge and Firefox into new <see cref="VaultEntry"/> items.
-/// KeePass fields without a Phrasia counterpart (group, tags, custom fields, expiry, attachment names)
-/// are kept in a short block at the end of the item's note.
-/// </summary>
+/// <summary>Reads KeePass 2 databases (.kdbx), KeePass / KeePassXC XML exports, and CSV exports of KeePass, KeePassXC, Bitwarden, Proton Pass, 1Password, Chrome / Edge and Firefox into new <see cref="VaultEntry"/> items</summary>
 public static class KeePassImporter
 {
     private const string NoteHeader = "— Imported from {0} —";
     private static readonly string[] StandardKeys = ["Title", "UserName", "Password", "URL", "Notes"];
 
-    // ---------------- KeePass .kdbx ----------------
+    // KeePass .kdbx
 
-    /// <summary>Decrypts a KeePass 2 database. <paramref name="password"/> may be null when only a key file is used.</summary>
-    /// <exception cref="KeePassWrongKeyException">The password / key file does not open the database.</exception>
+    /// <summary>Decrypts a KeePass 2 database</summary>
+    /// <exception cref="KeePassWrongKeyException">The password / key file does not open the database</exception>
     public static ImportResult ReadKdbx(string path, string? password, string? keyFilePath, ImportOptions options)
     {
         var file = ReadLimited(path, KdbxReader.MaxFileBytes);
         byte[]? keyFile = keyFilePath is null ? null : ReadLimited(keyFilePath, 16 * 1024 * 1024);
         try
         {
-            // Key file + empty password: KeePassXC leaves the password out of the key, KeePass 2 can include an
-            // empty one – try both (the second attempt only runs when the first is rejected).
+            // Key file + empty password: KeePassXC leaves the password out of the key, KeePass 2 can include an empty
+            // one – try both (the second attempt only runs when the first is rejected)
             if (keyFile is not null && string.IsNullOrEmpty(password))
             {
                 try { return ReadKdbxWith(file, null, keyFile, options); }
@@ -59,7 +54,7 @@ public static class KeePassImporter
         }
     }
 
-    /// <summary>One decryption attempt with one composite key.</summary>
+    /// <summary>One decryption attempt with one composite key</summary>
     private static ImportResult ReadKdbxWith(byte[] file, string? password, byte[]? keyFile, ImportOptions options)
     {
         var composite = KdbxReader.CompositeKey(password, keyFile);
@@ -76,7 +71,7 @@ public static class KeePassImporter
         }
     }
 
-    /// <summary>True if the file starts with the KeePass 2 signature.</summary>
+    /// <summary>True if the file starts with the KeePass 2 signature</summary>
     public static bool IsKdbxFile(string path)
     {
         Span<byte> head = stackalloc byte[8];
@@ -84,9 +79,9 @@ public static class KeePassImporter
         return fs.Read(head) == 8 && KdbxReader.LooksLikeKdbx(head);
     }
 
-    // ---------------- KeePass XML export ----------------
+    // KeePass XML export
 
-    /// <summary>Reads an unencrypted KeePass 2 / KeePassXC XML export.</summary>
+    /// <summary>Reads an unencrypted KeePass 2 / KeePassXC XML export</summary>
     public static ImportResult ReadKeePassXml(string path, ImportOptions options)
     {
         var doc = KdbxReader.ParseXml(ReadLimited(path, KdbxReader.MaxXmlBytes));
@@ -100,7 +95,7 @@ public static class KeePassImporter
         return result;
     }
 
-    /// <summary>Converts the KeePass XML tree (already decrypted) into vault items.</summary>
+    /// <summary>Converts the KeePass XML tree (already decrypted) into vault items</summary>
     internal static ImportResult FromKeePassXml(XDocument doc, ImportOptions options, string sourceName)
     {
         var result = new ImportResult();
@@ -137,7 +132,7 @@ public static class KeePassImporter
         }
     }
 
-    /// <summary>One KeePass entry → a vault item (null if it has no content at all).</summary>
+    /// <summary>One KeePass entry → a vault item (null if it has no content at all)</summary>
     private static VaultEntry? ConvertEntry(XElement entry, List<string> groupPath, ImportOptions options,
         string sourceName, ImportResult result)
     {
@@ -196,7 +191,7 @@ public static class KeePassImporter
         };
     }
 
-    /// <summary>All String key/value pairs of an entry (later duplicates win, as in KeePass).</summary>
+    /// <summary>All String key/value pairs of an entry (later duplicates win, as in KeePass)</summary>
     private static Dictionary<string, string> ReadStrings(XElement entry)
     {
         var d = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -209,10 +204,7 @@ public static class KeePassImporter
         return d;
     }
 
-    /// <summary>
-    /// When the current password was set: the modification time of the oldest consecutive history version that
-    /// already had it (KeePass saves a history copy on every change). Falls back to the creation time.
-    /// </summary>
+    /// <summary>When the current password was set: the modification time of the oldest consecutive history version that already had it (KeePass saves a history copy on every change)</summary>
     private static DateTime? PasswordChangedFromHistory(XElement entry, string current, DateTime created, DateTime modified)
     {
         var history = entry.Element("History")?.Elements("Entry").ToList();
@@ -234,7 +226,7 @@ public static class KeePassImporter
         return versions.All(v => v.Password == current) ? created : since;
     }
 
-    /// <summary>KDBX 4 stores times as base64 seconds since 0001-01-01 UTC, KDBX 3 / XML as ISO 8601.</summary>
+    /// <summary>KDBX 4 stores times as base64 seconds since 0001-01-01 UTC, KDBX 3 / XML as ISO 8601</summary>
     internal static DateTime? ParseKeePassTime(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;
@@ -253,9 +245,9 @@ public static class KeePassImporter
         catch (FormatException) { return null; }
     }
 
-    // ---------------- CSV export ----------------
+    // CSV export
 
-    /// <summary>Column name synonyms of popular managers (compared case-insensitively, ignoring spaces, '_' and '-').</summary>
+    /// <summary>Column name synonyms of popular managers (compared case-insensitively, ignoring spaces, '_' and '-')</summary>
     private static readonly Dictionary<string, string[]> CsvColumns = new()
     {
         ["title"] = ["title", "name", "account", "accountname", "entry", "itemname"],
@@ -275,8 +267,7 @@ public static class KeePassImporter
         ["type"] = ["type", "itemtype"],
     };
 
-    /// <summary>Reads a CSV export. Columns are recognized by their header names (KeePass, KeePassXC, Bitwarden,
-    /// Proton Pass, 1Password, Chrome/Edge, Firefox, generic "title,username,password,url,notes").</summary>
+    /// <summary>Reads a CSV export</summary>
     public static ImportResult ReadCsv(string path, ImportOptions options)
     {
         var raw = ReadLimited(path, 256L * 1024 * 1024);
@@ -349,11 +340,11 @@ public static class KeePassImporter
         return result;
     }
 
-    /// <summary>Lower-case header without spaces, '_', '-' and quotes ("Login Name" → "loginname").</summary>
+    /// <summary>Lower-case header without spaces, '_', '-' and quotes ("Login Name" → "loginname")</summary>
     private static string NormalizeHeader(string h) =>
         new(h.Trim().Trim('﻿').ToLowerInvariant().Where(ch => ch is not (' ' or '_' or '-' or '"' or '.')).ToArray());
 
-    /// <summary>A hint of which manager produced the CSV (only for the report).</summary>
+    /// <summary>A hint of which manager produced the CSV (only for the report)</summary>
     private static string GuessCsvSource(List<string> header)
     {
         bool Has(string h) => header.Contains(h);
@@ -366,7 +357,7 @@ public static class KeePassImporter
         return "";
     }
 
-    /// <summary>Times in CSV exports: ISO 8601 / local text, Unix seconds (Proton) or Unix milliseconds (Firefox).</summary>
+    /// <summary>Times in CSV exports: ISO 8601 / local text, Unix seconds (Proton) or Unix milliseconds (Firefox)</summary>
     private static DateTime? ParseCsvTime(string value)
     {
         value = value.Trim();
@@ -385,7 +376,7 @@ public static class KeePassImporter
         return null;
     }
 
-    /// <summary>RFC 4180 CSV parser: quoted fields, doubled quotes, newlines inside quotes; delimiter , ; or tab (detected from the header).</summary>
+    /// <summary>RFC 4180 CSV parser: quoted fields, doubled quotes, newlines inside quotes; delimiter , ; or tab (detected from the header)</summary>
     internal static List<List<string>> ParseCsv(string text)
     {
         int firstLineEnd = text.IndexOfAny(['\r', '\n']);
@@ -430,9 +421,9 @@ public static class KeePassImporter
         return rows;
     }
 
-    // ---------------- shared helpers ----------------
+    // Shared helpers
 
-    /// <summary>Removes items that already exist in the vault (same title, username, password and URL) – importing the same file twice adds nothing.</summary>
+    /// <summary>Removes items that already exist in the vault (same title, username, password and URL) – importing the same file twice adds nothing</summary>
     public static int RemoveExisting(IEnumerable<VaultEntry> existing, List<VaultEntry> incoming)
     {
         var known = new HashSet<(string, string, string, string)>(
@@ -440,7 +431,7 @@ public static class KeePassImporter
         return incoming.RemoveAll(e => known.Contains((e.Title.Trim(), e.Username.Trim(), e.Password, e.Url.Trim())));
     }
 
-    /// <summary>Original notes, then a short block with the fields Phrasia has no place for.</summary>
+    /// <summary>Original notes, then a short block with the fields Phrasia has no place for</summary>
     private static string ComposeNote(string notes, List<string> extra, string sourceName)
     {
         if (extra.Count == 0) return notes;
@@ -451,14 +442,14 @@ public static class KeePassImporter
         return sb.ToString();
     }
 
-    /// <summary>"Key: value"; a multi-line value continues on indented lines.</summary>
+    /// <summary>"Key: value"; a multi-line value continues on indented lines</summary>
     private static string FormatField(string key, string value)
     {
         var lines = value.Replace("\r\n", "\n").Split('\n');
         return lines.Length == 1 ? $"{key}: {value}" : $"{key}:\n  " + string.Join("\n  ", lines);
     }
 
-    /// <summary>Title for items that have none: the website host, else the username, else "(untitled)".</summary>
+    /// <summary>Title for items that have none: the website host, else the username, else "(untitled)"</summary>
     private static string FallbackTitle(string url, string user)
     {
         if (url.Length > 0)
@@ -470,7 +461,7 @@ public static class KeePassImporter
         return user.Length > 0 ? user : "(untitled)";
     }
 
-    /// <summary>UTF-8 (with or without BOM) or UTF-16 with BOM; invalid UTF-8 falls back to Latin-1.</summary>
+    /// <summary>UTF-8 (with or without BOM) or UTF-16 with BOM; invalid UTF-8 falls back to Latin-1</summary>
     private static string DecodeText(byte[] raw)
     {
         if (raw.Length >= 2 && raw[0] == 0xFF && raw[1] == 0xFE) return Encoding.Unicode.GetString(raw, 2, raw.Length - 2);
@@ -486,7 +477,7 @@ public static class KeePassImporter
         }
     }
 
-    /// <summary>Reads a whole file, refusing anything above <paramref name="max"/> bytes.</summary>
+    /// <summary>Reads a whole file, refusing anything above <paramref name="max"/> bytes</summary>
     private static byte[] ReadLimited(string path, long max)
     {
         var info = new FileInfo(path);

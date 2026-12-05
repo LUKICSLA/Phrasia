@@ -4,13 +4,10 @@ using System.Windows.Media;
 
 namespace Phrasia;
 
-/// <summary>
-/// Built-in log viewer. Logs are encrypted on disk (DPAPI) and unreadable in an editor; here they are
-/// decrypted and shown read-only. They never contain passwords or vault content.
-/// </summary>
+/// <summary>Built-in log viewer</summary>
 internal sealed class LogViewerWindow : Window
 {
-    /// <summary>Builds the window and loads the decrypted recent log lines into a read-only box.</summary>
+    /// <summary>Builds the window and loads the decrypted recent log lines into a read-only box</summary>
     public LogViewerWindow(Window owner)
     {
         Owner = owner;

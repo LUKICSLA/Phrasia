@@ -4,21 +4,13 @@ using System.Security.Cryptography;
 
 namespace Phrasia;
 
-/// <summary>
-/// Randomness for salts and secrets, VeraCrypt-style: output of the Windows CSPRNG mixed (HKDF-SHA512) with a pool of
-/// user entropy collected from mouse movement (position + high-resolution time). The result is never weaker than the OS
-/// generator alone; if the OS generator were weak or compromised, the user's entropy still protects it. The pool is
-/// ratcheted after every extraction, so earlier outputs cannot be reconstructed from its current state.
-/// Note: salts are public by design (stored in the vault file) – for them this is defense in depth, not extra secrecy.
-/// </summary>
+/// <summary>Randomness for salts and secrets, VeraCrypt-style: output of the Windows CSPRNG mixed (HKDF-SHA512) with a pool of user entropy collected from mouse movement (position + high-resolution time)</summary>
 internal static class EntropyPool
 {
-    /// <summary>User entropy (bits, conservatively credited) required before a critical operation – twice the pool's
-    /// 256-bit security level, so a long, irregular movement is needed.</summary>
+    /// <summary>User entropy (bits, conservatively credited) required before a critical operation – twice the pool's 256-bit security level, so a long, irregular movement is needed</summary>
     public const int TargetBits = 512;
 
-    /// <summary>Minimum pointer travel (pixels, on either axis) since the last credited sample for a new sample to be credited.
-    /// Tiny jitters and slow creeping are still mixed into the pool, but only real movement counts.</summary>
+    /// <summary>Minimum pointer travel (pixels, on either axis) since the last credited sample for a new sample to be credited</summary>
     public const int MinStepPixels = 4;
 
     private static readonly byte[] Info = "Phrasia entropy pool v1"u8.ToArray();
@@ -29,24 +21,22 @@ internal static class EntropyPool
     private static int _credited;
     private static long _lastX = long.MinValue, _lastY = long.MinValue;
 
-    /// <summary>Fills a buffer with random bytes (signature of the OS generator replacement used in tests).</summary>
+    /// <summary>Fills a buffer with random bytes (signature of the OS generator replacement used in tests)</summary>
     internal delegate void FillBytes(Span<byte> buffer);
 
-    /// <summary>Test hook: replaces the OS generator. Never set by the app.</summary>
+    /// <summary>Test hook: replaces the OS generator</summary>
     internal static FillBytes? OsFillOverride;
 
-    /// <summary>User entropy credited since the last critical operation (capped at <see cref="TargetBits"/>).</summary>
+    /// <summary>User entropy credited since the last critical operation (capped at <see cref="TargetBits"/>)</summary>
     public static int CreditedBits
     {
         get { lock (Gate) return Math.Min(_credited, TargetBits); }
     }
 
-    /// <summary>True when enough fresh user entropy has been collected for the next critical operation.</summary>
+    /// <summary>True when enough fresh user entropy has been collected for the next critical operation</summary>
     public static bool IsFresh => CreditedBits >= TargetBits;
 
-    /// <summary>Mixes one mouse sample (screen position + high-resolution timestamps) into the pool. A sample at a new
-    /// sample at least <see cref="MinStepPixels"/> away from the last credited one earns 1 bit – conservative, since timing jitter
-    /// usually adds more; smaller moves and repeats are mixed in but not credited.</summary>
+    /// <summary>Mixes one mouse sample (screen position + high-resolution timestamps) into the pool</summary>
     public static void AddMouseSample(long x, long y)
     {
         Span<byte> sample = stackalloc byte[32];
@@ -66,13 +56,13 @@ internal static class EntropyPool
         sample.Clear();
     }
 
-    /// <summary>Marks the collected user entropy as used by a critical operation; the next one asks for fresh movement. The pool content itself is kept.</summary>
+    /// <summary>Marks the collected user entropy as used by a critical operation; the next one asks for fresh movement</summary>
     public static void MarkConsumed()
     {
         lock (Gate) _credited = 0;
     }
 
-    /// <summary>Returns <paramref name="count"/> random bytes (OS CSPRNG mixed with the user-entropy pool).</summary>
+    /// <summary>Returns <paramref name="count"/> random bytes (OS CSPRNG mixed with the user-entropy pool)</summary>
     public static byte[] GetBytes(int count)
     {
         var bytes = new byte[count];
@@ -80,7 +70,7 @@ internal static class EntropyPool
         return bytes;
     }
 
-    /// <summary>Fills <paramref name="output"/> with random bytes (OS CSPRNG mixed with the user-entropy pool).</summary>
+    /// <summary>Fills <paramref name="output"/> with random bytes (OS CSPRNG mixed with the user-entropy pool)</summary>
     public static void Fill(Span<byte> output)
     {
         const int maxPerHkdf = 255 * 64; // HKDF-SHA512 output limit
@@ -88,7 +78,7 @@ internal static class EntropyPool
             FillChunk(output.Slice(offset, Math.Min(maxPerHkdf, output.Length - offset)));
     }
 
-    /// <summary>Uniform random integer in [0, <paramref name="toExclusive"/>) from <see cref="Fill"/> (rejection sampling, no modulo bias).</summary>
+    /// <summary>Uniform random integer in [0, <paramref name="toExclusive"/>) from <see cref="Fill"/> (rejection sampling, no modulo bias)</summary>
     public static int GetInt32(int toExclusive)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(toExclusive);
@@ -104,7 +94,7 @@ internal static class EntropyPool
         }
     }
 
-    /// <summary>One HKDF-SHA512 extraction: ikm = 64 fresh OS bytes ‖ pool snapshot, salt = extraction counter; then ratchets the pool.</summary>
+    /// <summary>One HKDF-SHA512 extraction: ikm = 64 fresh OS bytes ‖ pool snapshot, salt = extraction counter; then ratchets the pool</summary>
     private static void FillChunk(Span<byte> output)
     {
         Span<byte> ikm = stackalloc byte[128];
@@ -127,7 +117,7 @@ internal static class EntropyPool
         }
     }
 
-    /// <summary>pool = SHA-512(pool ‖ data). The caller must hold <see cref="Gate"/>.</summary>
+    /// <summary>pool = SHA-512(pool ‖ data)</summary>
     private static void Mix(ReadOnlySpan<byte> data)
     {
         Span<byte> buffer = stackalloc byte[Pool.Length + data.Length];

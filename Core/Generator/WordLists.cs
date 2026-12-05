@@ -5,13 +5,10 @@ using System.Text;
 
 namespace Phrasia;
 
-/// <summary>
-/// Built-in word lists. For more security load your own large list via "Load wordlist"
-/// (e.g. the EFF large wordlist). Slovak words are diacritic-free so they are easy to type on any keyboard.
-/// </summary>
+/// <summary>Built-in word lists</summary>
 public static class WordLists
 {
-    /// <summary>Small built-in English word list (space/newline separated).</summary>
+    /// <summary>Small built-in English word list (space/newline separated)</summary>
     public static readonly string[] English =
     """
     apple anchor angle animal answer arrow autumn badge baker balloon bamboo banana
@@ -35,7 +32,7 @@ public static class WordLists
     wizard wolf yellow zebra zipper
     """.Split((char[])[' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries);
 
-    /// <summary>Small built-in Slovak word list, diacritic-free.</summary>
+    /// <summary>Small built-in Slovak word list, diacritic-free</summary>
     public static readonly string[] Slovak =
     """
     macka pes kon krava ovca koza zajac liska vlk medved jelen srna sova orol
@@ -62,25 +59,25 @@ public static class WordLists
 
     private static string[]? _slovakLarge;
 
-    /// <summary>Large Slovak list (~36k common words) embedded (encrypted) in the .exe; loaded lazily.</summary>
+    /// <summary>Large Slovak list (~36k common words) embedded (encrypted) in the .exe; loaded lazily</summary>
     public static string[] SlovakLarge => _slovakLarge ??= LoadEmbedded("r_sk", gzip: false);
 
     private static string[]? _englishLarge;
 
-    /// <summary>EFF Large Wordlist (7,772 words) chosen for passphrases. © EFF, CC BY 3.0 US. Loaded lazily.</summary>
+    /// <summary>EFF Large Wordlist (7,772 words) chosen for passphrases. © EFF, CC BY 3.0 US</summary>
     public static string[] EnglishLarge => _englishLarge ??= LoadEmbedded("r_en", gzip: false);
 
-    /// <summary>Count of "common" Czech words at the start of the list (corpus frequency ≥ 50).</summary>
+    /// <summary>Count of "common" Czech words at the start of the list (corpus frequency ≥ 50)</summary>
     public const int CzechCommonCount = 89_905;
     private static string[]? _czechAll, _czechCommon;
 
-    /// <summary>Czech list (~253k word forms) by frequency; OpenSubtitles FrequencyWords (CC BY-SA 4.0), spell-checked. Loaded lazily.</summary>
+    /// <summary>Czech list (~253k word forms) by frequency; OpenSubtitles FrequencyWords (CC BY-SA 4.0), spell-checked</summary>
     public static string[] CzechAll => _czechAll ??= LoadEmbedded("r_cs", gzip: true);
 
-    /// <summary>The ~90k most frequent Czech words (easier to remember).</summary>
+    /// <summary>The ~90k most frequent Czech words (easier to remember)</summary>
     public static string[] CzechCommon => _czechCommon ??= CzechAll.Take(CzechCommonCount).ToArray();
 
-    /// <summary>Loads an embedded word list: the resource is AES-256-GCM encrypted, decrypted in memory, optionally gunzipped, then split into words. Plaintext stays in RAM only.</summary>
+    /// <summary>Loads an embedded word list: the resource is AES-256-GCM encrypted, decrypted in memory, optionally gunzipped, then split into words</summary>
     private static string[] LoadEmbedded(string name, bool gzip)
     {
         using var stream = typeof(WordLists).Assembly.GetManifestResourceStream(name)
@@ -105,7 +102,7 @@ public static class WordLists
         }
     }
 
-    /// <summary>Loads words from a .txt or .zip file (all entries). Supports one-word-per-line, EFF "11111&lt;TAB&gt;word" and "word count". Encoding: UTF-8, falling back to Windows-1250.</summary>
+    /// <summary>Loads words from a .txt or .zip file (all entries)</summary>
     public static string[] LoadFromFile(string path)
     {
         if (Path.GetExtension(path).Equals(".zip", StringComparison.OrdinalIgnoreCase))
@@ -126,7 +123,7 @@ public static class WordLists
         return ParseText(Decode(File.ReadAllBytes(path))).ToArray();
     }
 
-    /// <summary>Strips diacritics: "mačka" → "macka".</summary>
+    /// <summary>Strips diacritics: "mačka" → "macka"</summary>
     public static string RemoveDiacritics(string s)
     {
         var decomposed = s.Normalize(NormalizationForm.FormD);
@@ -137,7 +134,7 @@ public static class WordLists
         return sb.ToString().Normalize(NormalizationForm.FormC);
     }
 
-    /// <summary>Decodes bytes as UTF-8 (stripping BOM), falling back to Windows-1250 on invalid UTF-8.</summary>
+    /// <summary>Decodes bytes as UTF-8 (stripping BOM), falling back to Windows-1250 on invalid UTF-8</summary>
     private static string Decode(byte[] bytes)
     {
         try
@@ -151,7 +148,7 @@ public static class WordLists
         }
     }
 
-    /// <summary>Parses text into words: skips blanks/comments and takes the first all-letter token per line.</summary>
+    /// <summary>Parses text into words: skips blanks/comments and takes the first all-letter token per line</summary>
     private static IEnumerable<string> ParseText(string text)
     {
         foreach (var raw in text.Split('\n'))

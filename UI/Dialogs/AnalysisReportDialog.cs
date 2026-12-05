@@ -4,25 +4,25 @@ using System.Windows.Media;
 
 namespace Phrasia;
 
-/// <summary>The follow-up step the user chose in the analysis report.</summary>
+/// <summary>The follow-up step the user chose in the analysis report</summary>
 public enum AnalysisAction { None, ShowAttention, MarkCritical, Backup }
 
-/// <summary>Vault analysis report dialog: score, detected issues, and recommended actions.</summary>
+/// <summary>Vault analysis report dialog: score, detected issues, and recommended actions</summary>
 internal sealed class AnalysisReportDialog : Window
 {
-    /// <summary>The action the user chose (None if the dialog was just closed).</summary>
+    /// <summary>The action the user chose (None if the dialog was just closed)</summary>
     public AnalysisAction Action { get; private set; } = AnalysisAction.None;
 
-    /// <summary>Resolves a brush resource by key.</summary>
+    /// <summary>Resolves a brush resource by key</summary>
     private static Brush R(string key) => (Brush)Application.Current.Resources[key];
-    /// <summary>Resolves a style resource by key.</summary>
+    /// <summary>Resolves a style resource by key</summary>
     private static Style S(string key) => (Style)Application.Current.Resources[key];
 
     private static Brush Red => R("DangerBrush");
     private static Brush Orange => R("WarningBrush");
     private static Brush Green => R("SuccessBrush");
 
-    /// <summary>Builds the report UI from a completed analysis and wires the recommended-action buttons.</summary>
+    /// <summary>Builds the report UI from a completed analysis and wires the recommended-action buttons</summary>
     public AnalysisReportDialog(Window owner, VaultAnalysis a)
     {
         Owner = owner;
@@ -39,7 +39,7 @@ internal sealed class AnalysisReportDialog : Window
 
         var root = new StackPanel { Margin = new Thickness(24, 22, 24, 22) };
 
-        // ----- score -----
+        // Score
         var scoreBrush = a.Score >= 90 ? Green : a.Score >= 75 ? R("Strength3Brush")
                        : a.Score >= 50 ? Orange : Red;
         var header = new DockPanel();
@@ -73,7 +73,7 @@ internal sealed class AnalysisReportDialog : Window
         header.Children.Add(headText);
         root.Children.Add(header);
 
-        // ----- findings -----
+        // Findings
         root.Children.Add(Section("FINDINGS"));
         if (a.NeedsAttention.Count == 0 && a.Total > 0)
             root.Children.Add(Line("No problems found. Every password is unique and strong.", Green));
@@ -94,7 +94,7 @@ internal sealed class AnalysisReportDialog : Window
         AddFinding(root, a.Empty.Count > 0, R("MutedBrush"), $"{a.Empty.Count} item{Plural(a.Empty.Count)} without a password",
             Names(a.Empty), "Fill in the password or delete the item if it is no longer needed.");
 
-        // ----- recommended steps -----
+        // Recommended steps
         root.Children.Add(Section("RECOMMENDED STEPS"));
         if (a.NeedsAttention.Count > 0)
             root.Children.Add(Step($"Show only the {a.NeedsAttention.Count} item{Plural(a.NeedsAttention.Count)} that need attention",
@@ -118,31 +118,31 @@ internal sealed class AnalysisReportDialog : Window
         Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = root };
     }
 
-    // ----- helpers -----
+    // Helpers
 
-    /// <summary>Returns the plural suffix ("" for 1, "s" otherwise).</summary>
+    /// <summary>Returns the plural suffix ("" for 1, "s" otherwise)</summary>
     private static string Plural(int n) => n == 1 ? "" : "s";
-    /// <summary>Returns a display name for an entry (or "(untitled)").</summary>
+    /// <summary>Returns a display name for an entry (or "(untitled)")</summary>
     private static string Name(VaultEntry e) => string.IsNullOrWhiteSpace(e.Title) ? "(untitled)" : e.Title;
 
-    /// <summary>Joins up to six entry names, summarizing the rest as "…and N more".</summary>
+    /// <summary>Joins up to six entry names, summarizing the rest as "…and N more"</summary>
     private static string Names(List<VaultEntry> list) =>
         string.Join(", ", list.Take(6).Select(Name)) + (list.Count > 6 ? $", …and {list.Count - 6} more" : "");
 
-    /// <summary>Creates a small-caps section header text block.</summary>
+    /// <summary>Creates a small-caps section header text block</summary>
     private static TextBlock Section(string text) => new()
     {
         Text = text, FontSize = 11, FontWeight = FontWeights.Bold, Foreground = R("SubtleBrush"),
         Margin = new Thickness(0, 22, 0, 6)
     };
 
-    /// <summary>Creates a single colored, bold, wrapping line.</summary>
+    /// <summary>Creates a single colored, bold, wrapping line</summary>
     private static TextBlock Line(string text, Brush color) => new()
     {
         Text = text, Foreground = color, TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold
     };
 
-    /// <summary>Appends a finding card (title, affected items, and why it matters) when <paramref name="show"/> is true.</summary>
+    /// <summary>Appends a finding card (title, affected items, and why it matters) when <paramref name="show"/> is true</summary>
     private static void AddFinding(Panel root, bool show, Brush color, string title, string items, string why)
     {
         if (!show) return;
@@ -159,7 +159,7 @@ internal sealed class AnalysisReportDialog : Window
         root.Children.Add(box);
     }
 
-    /// <summary>Creates a recommended-step card whose button sets <see cref="Action"/> and closes the dialog.</summary>
+    /// <summary>Creates a recommended-step card whose button sets <see cref="Action"/> and closes the dialog</summary>
     private Border Step(string title, string detail, string buttonText, AnalysisAction action, bool primary)
     {
         var button = new Button
@@ -184,7 +184,7 @@ internal sealed class AnalysisReportDialog : Window
         };
     }
 
-    /// <summary>Creates and freezes a solid-color brush.</summary>
+    /// <summary>Creates and freezes a solid-color brush</summary>
     private static Brush Freeze(Color c)
     {
         var b = new SolidColorBrush(c);

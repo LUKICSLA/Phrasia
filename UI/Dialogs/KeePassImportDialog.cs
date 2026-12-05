@@ -6,13 +6,10 @@ using Microsoft.Win32;
 
 namespace Phrasia;
 
-/// <summary>What kind of file is being imported.</summary>
+/// <summary>What kind of file is being imported</summary>
 internal enum ImportFileKind { Kdbx, KeePassXml, Csv }
 
-/// <summary>
-/// Import options: for a KeePass database the password and/or key file; for every kind what to carry over
-/// into the notes; for plain-text exports an offer to securely delete the file afterwards.
-/// </summary>
+/// <summary>Import options: for a KeePass database the password and/or key file; for every kind what to carry over into the notes; for plain-text exports an offer to securely delete the file afterwards</summary>
 internal sealed class KeePassImportDialog : Window
 {
     private readonly PasswordBox _password = new() { Margin = new Thickness(0, 6, 0, 0) };
@@ -135,9 +132,15 @@ internal sealed class KeePassImportDialog : Window
             if (owner is MainWindow main && main.IsCaptureProtectionOn) MainWindow.ApplyCaptureProtection(this, true);
         };
         Loaded += (_, _) => { if (kind == ImportFileKind.Kdbx) _password.Focus(); };
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != System.Windows.Input.Key.F1 || owner is not MainWindow main) return;
+            main.ShowHelp(kind == ImportFileKind.Kdbx ? "import-export#keepass" : "import-export#importing");
+            e.Handled = true;
+        };
     }
 
-    /// <summary>Validates the input and closes with OK.</summary>
+    /// <summary>Validates the input and closes with OK</summary>
     private void Accept()
     {
         if (_kind == ImportFileKind.Kdbx && _password.Password.Length == 0 && KeyFilePath is null)

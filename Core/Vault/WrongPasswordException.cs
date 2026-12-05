@@ -8,9 +8,9 @@ using System.Text.Json.Serialization;
 using Microsoft.Win32;
 
 namespace Phrasia;
-/// <summary>Thrown when the master password (or PIM, or device binding) does not unlock the vault.</summary>
+/// <summary>Thrown when the master password (or PIM, or device binding) does not unlock the vault</summary>
 public sealed class WrongPasswordException : Exception
 {
-    /// <summary>Creates the exception with a generic "wrong master password" message.</summary>
+    /// <summary>Creates the exception with a generic "wrong master password" message</summary>
     public WrongPasswordException() : base("Wrong master password.") { }
 }
