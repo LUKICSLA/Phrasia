@@ -20,7 +20,12 @@ public partial class MainWindow
         _settingsOpen = true;
         try { saved = dlg.ShowDialog() == true; }
         finally { _settingsOpen = false; }
-        if (!saved) { UpdateLimitsCountdown(); return; }
+        if (!saved)
+        {
+            AppUpdater.SetChannel(_presetFile.UpdateChannel); // "Check now" may have tried the other channel
+            UpdateLimitsCountdown();
+            return;
+        }
 
         var after = dlg.Values;
         after.CopyTo(_presetFile);
@@ -47,8 +52,16 @@ public partial class MainWindow
         if (before.Theme != after.Theme) ThemeManager.Apply(ThemeManager.Parse(after.Theme));
         if (before.LogLevel != after.LogLevel || before.LogKeepDays != after.LogKeepDays)
             Logging.Configure(after.LogLevel, after.LogKeepDays);
+        AppUpdater.SetChannel(_presetFile.UpdateChannel);
+        bool channelChanged = before.UpdateChannel != _presetFile.UpdateChannel;
+        if (channelChanged)
+        {
+            Log.Info("Update channel changed to {Channel}", _presetFile.UpdateChannel);
+            UpdateBanner.Visibility = Visibility.Collapsed; // the offered release belongs to the old channel
+            _update = null;
+        }
         if (!after.CheckForUpdates) UpdateBanner.Visibility = Visibility.Collapsed;
-        else if (!before.CheckForUpdates || (before.SkippedVersion is not null && after.SkippedVersion is null))
+        else if (channelChanged || !before.CheckForUpdates || (before.SkippedVersion is not null && after.SkippedVersion is null))
             _ = CheckForUpdateAsync(TimeSpan.Zero);
         if (_vault is not null && (before.AutoBackupCount != after.AutoBackupCount || before.AutoBackupFolder != after.AutoBackupFolder
                                    || before.AutoBackupDaily != after.AutoBackupDaily))
@@ -60,11 +73,11 @@ public partial class MainWindow
         Log.Info("Settings saved: auto-lock {AutoLock} min, lock on minimize {Minimize}, clipboard {Clipboard} s, " +
                  "clear on lock {ClearOnLock}, capture protection {Capture}, generator idle {Idle} min, hover reveal {Hover}, " +
                  "weak < {Weak}/{Critical} bits, old after {Old} months, auto-backups {Backups} ({When}), start tab {Tab}, " +
-                 "search notes {Notes}, theme {Theme}, update check {Updates}, log {Level}/{Days} d",
+                 "search notes {Notes}, theme {Theme}, update check {Updates} ({Channel}), log {Level}/{Days} d",
             after.AutoLockMinutes, after.LockOnMinimize, after.ClipboardClearSeconds, after.ClearClipboardOnLock,
             after.CaptureProtection, after.GeneratorIdleMinutes, after.HoverReveal, after.WeakBits, after.CriticalBits,
             after.OldAfterMonths, after.AutoBackupCount, after.AutoBackupDaily ? "daily" : "every change", after.StartTab,
-            after.SearchNotes, after.Theme, after.CheckForUpdates, after.LogLevel, after.LogKeepDays);
+            after.SearchNotes, after.Theme, after.CheckForUpdates, _presetFile.UpdateChannel, after.LogLevel, after.LogKeepDays);
         ShowStatus("Settings saved ✓");
         if (_vault is not null) ShowEntryStatus("Settings saved ✓");
     }

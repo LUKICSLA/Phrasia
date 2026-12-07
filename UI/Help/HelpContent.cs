@@ -370,7 +370,7 @@ Automatic backups of the encrypted vault: how many copies to keep (or off), once
 
 ## Updates & logs
 
-- **Check GitHub for a newer version at startup**, **Check now**, and offering a skipped version again. See [Updates](topic:updates).
+- **Check GitHub for a newer version at startup**, **Check now**, offering a skipped version again, and the **Update channel** (Stable or Nightly). See [Updates](topic:updates).
 - **Logging** – off, normal or detailed; how long to keep log files; **Delete all logs now**. The log never contains passwords, titles, usernames or notes.
 
 ## Advanced
@@ -479,6 +479,15 @@ When a new version exists, a banner appears at the top of the window:
 - **✕** hides the banner until the next start.
 
 The check runs a few seconds after start if enabled in Settings; **Check now** checks immediately. Nothing is downloaded without your click.
+
+## Update channel
+
+In [Settings › Updates & logs](topic:settings#updates-logs) you choose where updates come from:
+
+- **Stable** (default) – published releases.
+- **Nightly** – an automatic build of the latest changes, made only on nights with new changes. It may contain bugs, so keep a backup of the vault.
+
+Switching back from Nightly to Stable offers the newest stable version even when it is older than the nightly you have. If a nightly build changed the vault format, the older version may not open the vault – restore a backup made before trying nightly.
 
 ## Security of downloads
 

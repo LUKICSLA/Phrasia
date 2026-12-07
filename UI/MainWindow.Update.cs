@@ -11,6 +11,7 @@ public partial class MainWindow
     /// <summary>When enabled in Settings, checks GitHub in the background a few seconds after start</summary>
     private void InitUpdateCheck()
     {
+        AppUpdater.SetChannel(_presetFile.UpdateChannel);
         if (!_presetFile.CheckForUpdates) return;
         if (!AppUpdater.CanUpdate)
         {
@@ -29,15 +30,16 @@ public partial class MainWindow
             var update = await AppUpdater.CheckAsync();
             if (update is null)
             {
-                Log.Info("Update check: Phrasia {Version} is up to date", AppVersion);
+                Log.Info("Update check ({Channel}): Phrasia {Version} is up to date", AppUpdater.Channel, AppVersion);
                 return;
             }
-            if (update.Version.ToString(3) == _presetFile.SkippedVersion)
+            if (update.Version == _presetFile.SkippedVersion)
             {
-                Log.Info("Update check: {Version} available but skipped by the user", update.Version.ToString(3));
+                Log.Info("Update check ({Channel}): {Version} available but skipped by the user", AppUpdater.Channel, update.Version);
                 return;
             }
-            Log.Info("Update check: {Version} available", update.Version.ToString(3));
+            Log.Info("Update check ({Channel}): {Version} available{Downgrade}", AppUpdater.Channel, update.Version,
+                update.IsDowngrade ? " (older than the installed version)" : "");
             ShowUpdateBanner(update);
         }
         catch (Exception ex)
@@ -46,9 +48,10 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Manual check from Settings -> "Check now": works even when the startup check is off, ignores a skipped version, and always tells the user the result (newer version, up to date, or why it failed)</summary>
-    internal async Task CheckForUpdatesNowAsync(Window owner)
+    /// <summary>Manual check from Settings -> "Check now": works even when the startup check is off, ignores a skipped version, and always tells the user the result (newer version, up to date, or why it failed); <paramref name="channel"/> = the channel selected in Settings (may not be saved yet)</summary>
+    internal async Task CheckForUpdatesNowAsync(Window owner, string? channel = null)
     {
+        AppUpdater.SetChannel(channel ?? _presetFile.UpdateChannel);
         if (!AppUpdater.CanUpdate)
         {
             var open = AppMessageBox.Show(owner,
@@ -63,17 +66,21 @@ public partial class MainWindow
             var update = await AppUpdater.CheckAsync();
             if (update is null)
             {
-                Log.Info("Manual update check: Phrasia {Version} is up to date", AppVersion);
+                Log.Info("Manual update check ({Channel}): Phrasia {Version} is up to date", AppUpdater.Channel, AppVersion);
                 UpdateBanner.Visibility = Visibility.Collapsed;
-                AppMessageBox.Show(owner, $"You have the latest version of Phrasia ({AppVersion}).", "Check for updates",
+                AppMessageBox.Show(owner, $"You have the latest {AppUpdater.Channel} version of Phrasia ({AppVersion}).", "Check for updates",
                     MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
-            Log.Info("Manual update check: {Version} available", update.Version.ToString(3));
+            Log.Info("Manual update check ({Channel}): {Version} available", AppUpdater.Channel, update.Version);
             ShowUpdateBanner(update);
-            var answer = AppMessageBox.Show(owner,
-                $"Phrasia {update.Version.ToString(3)} is available – you have {AppVersion}.\n\n" +
-                "Download and install it now? Phrasia will close and restart.",
+            string question = update.IsDowngrade
+                ? $"The {AppUpdater.Channel} channel has Phrasia {update.Version}, which is older than yours ({AppVersion}).\n\n" +
+                  "Switch to it now? Phrasia will close and restart. If the newer build changed the vault format, " +
+                  "the older version may not open the vault – keep a backup."
+                : $"Phrasia {update.Version} ({AppUpdater.Channel}) is available – you have {AppVersion}.\n\n" +
+                  "Download and install it now? Phrasia will close and restart.";
+            var answer = AppMessageBox.Show(owner, question,
                 "Check for updates", MessageBoxButton.YesNo, MessageBoxImage.Information, MessageBoxResult.Yes);
             if (answer != MessageBoxResult.Yes) return;
             owner.Close(); // the Settings window must not stay open while the main window closes
@@ -88,11 +95,18 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Banner text: a newer version, or an older stable one after switching back from nightly</summary>
+    private static string OfferText(AppUpdate update) => update.IsDowngrade
+        ? $"Stable Phrasia {update.Version} is available – you have the nightly {AppVersion}. Update switches back to stable."
+        : AppUpdater.Channel == AppUpdater.Nightly
+            ? $"Nightly Phrasia {update.Version} is available – you have {AppVersion}."
+            : $"Phrasia {update.Version} is available – you have {AppVersion}.";
+
     /// <summary>Remembers the offered release and shows the update banner</summary>
     private void ShowUpdateBanner(AppUpdate update)
     {
         _update = update;
-        UpdateText.Text = $"Phrasia {update.Version.ToString(3)} is available – you have {AppVersion}.";
+        UpdateText.Text = OfferText(update);
         UpdateBanner.Visibility = Visibility.Visible;
     }
 
@@ -107,7 +121,7 @@ public partial class MainWindow
         if (_updateRunning) return;
         _updateRunning = true;
         UpdateButton.IsEnabled = false;
-        string version = update.Version.ToString(3);
+        string version = update.Version;
         bool closed = false;
         try
         {
@@ -130,7 +144,7 @@ public partial class MainWindow
         {
             Log.Error(ex, "Update to {Version} failed", version);
             if (closed) return; // window already gone
-            UpdateText.Text = $"Phrasia {version} is available – you have {AppVersion}.";
+            UpdateText.Text = OfferText(update);
             AppMessageBox.Show(this, "The update could not be downloaded or installed:\n" + ex.Message +
                 "\n\nYou can download it manually from the GitHub releases page.", "Update",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -147,7 +161,7 @@ public partial class MainWindow
     {
         if (_update is not null)
         {
-            _presetFile.SkippedVersion = _update.Version.ToString(3);
+            _presetFile.SkippedVersion = _update.Version;
             PresetStore.Save(_presetFile);
         }
         UpdateBanner.Visibility = Visibility.Collapsed;

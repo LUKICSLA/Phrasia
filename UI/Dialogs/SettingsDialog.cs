@@ -33,6 +33,7 @@ internal sealed class SettingsValues
     public string Theme { get; set; } = "system";
     // updates & logs
     public bool CheckForUpdates { get; set; } = true;
+    public string UpdateChannel { get; set; } = AppUpdater.Stable;
     public string? SkippedVersion { get; set; }
     public string LogLevel { get; set; } = "normal";
     public int LogKeepDays { get; set; } = AppSettings.DefaultLogKeepDays;
@@ -62,6 +63,7 @@ internal sealed class SettingsValues
         SearchNotes = f.SearchNotes,
         Theme = f.Theme,
         CheckForUpdates = f.CheckForUpdates,
+        UpdateChannel = f.UpdateChannel,
         SkippedVersion = f.SkippedVersion,
         LogLevel = f.LogLevel,
         LogKeepDays = f.LogKeepDays,
@@ -91,6 +93,7 @@ internal sealed class SettingsValues
         f.SearchNotes = SearchNotes;
         f.Theme = Theme;
         f.CheckForUpdates = CheckForUpdates;
+        f.UpdateChannel = UpdateChannel;
         f.SkippedVersion = SkippedVersion;
         f.LogLevel = LogLevel;
         f.LogKeepDays = LogKeepDays;
@@ -131,6 +134,7 @@ internal sealed class SettingsDialog : Window
     // updates & logs
     private readonly CheckBox _updates = Toggle("Check GitHub for a newer version at startup");
     private readonly Button _checkNow = SmallButton("Check now");
+    private readonly ComboBox _channel = Combo();
     private readonly TextBlock _skippedText = HintBlock("");
     private readonly Button _unskip = SmallButton("Offer it again");
     private readonly ComboBox _logLevel = Combo();
@@ -362,6 +366,10 @@ internal sealed class SettingsDialog : Window
             updateRow,
             ToggleHint("Only GitHub's release list is read – nothing about you or the vault is sent. An update is downloaded and installed only when you click Update."),
             skippedRow,
+            Row("Update channel", _channel,
+                "Nightly is an automatic build of the latest changes, published only on nights with new commits – it may contain bugs. " +
+                "Switching back to Stable offers the newest stable version, even when it is older than the nightly you have. " +
+                "Keep a backup of the vault before trying nightly builds."),
             Section("LOG"),
             Row("Logging", _logLevel,
                 "The log never contains passwords, titles, usernames or notes – only events and errors. It is encrypted for your Windows account."),
@@ -521,6 +529,8 @@ internal sealed class SettingsDialog : Window
         Add(_theme, "Follow Windows", "system");
         Add(_theme, "Light", "light");
         Add(_theme, "Dark", "dark");
+        Add(_channel, "Stable (recommended)", AppUpdater.Stable);
+        Add(_channel, "Nightly – latest changes, may contain bugs", AppUpdater.Nightly);
         Add(_logLevel, "Off", "off");
         Add(_logLevel, "Normal (default)", "normal");
         Add(_logLevel, "Detailed – for troubleshooting", "detailed");
@@ -543,7 +553,8 @@ internal sealed class SettingsDialog : Window
         _checkNow.Click += async (_, _) =>
         {
             _checkNow.IsEnabled = false;
-            try { await owner.CheckForUpdatesNowAsync(this); }
+            // checks the channel selected here, even before Save (Cancel restores the saved one)
+            try { await owner.CheckForUpdatesNowAsync(this, Selected<string>(_channel)); }
             finally { _checkNow.IsEnabled = true; }
         };
         _unskip.Click += (_, _) => { _skippedVersion = null; UpdateSkipped(); };
@@ -585,6 +596,7 @@ internal sealed class SettingsDialog : Window
         _searchNotes.IsChecked = v.SearchNotes;
         Select(_theme, v.Theme);
         _updates.IsChecked = v.CheckForUpdates;
+        Select(_channel, AppUpdater.ParseChannel(v.UpdateChannel));
         _skippedVersion = v.SkippedVersion;
         Select(_logLevel, v.LogLevel);
         Select(_logKeep, v.LogKeepDays);
@@ -614,6 +626,7 @@ internal sealed class SettingsDialog : Window
         SearchNotes = _searchNotes.IsChecked == true,
         Theme = Selected<string>(_theme) ?? "system",
         CheckForUpdates = _updates.IsChecked == true,
+        UpdateChannel = Selected<string>(_channel) ?? AppUpdater.Stable,
         SkippedVersion = _skippedVersion,
         LogLevel = Selected<string>(_logLevel) ?? "normal",
         LogKeepDays = Selected<int>(_logKeep),

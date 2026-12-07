@@ -45,6 +45,9 @@ public sealed class PresetFile
     /// <summary>Ask GitHub at startup whether a newer release exists (on by default)</summary>
     public bool CheckForUpdates { get; set; } = true;
 
+    /// <summary>Update channel: "stable" = published releases, "nightly" = automatic nightly builds (may contain bugs)</summary>
+    public string UpdateChannel { get; set; } = AppUpdater.Stable;
+
     /// <summary>A release the user chose to skip (e.g. "1.22.0"); it is not offered again</summary>
     public string? SkippedVersion { get; set; }
 
@@ -154,6 +157,7 @@ public sealed class PresetFile
         AutoBackupCount = AppSettings.Nearest(AppSettings.AutoBackupCountChoices, AutoBackupCount);
         AutoBackupFolder = (AutoBackupFolder ?? "").Trim();
         LogLevel = LogLevel is "off" or "detailed" ? LogLevel : "normal";
+        UpdateChannel = AppUpdater.ParseChannel(UpdateChannel);
         LogKeepDays = AppSettings.Nearest(AppSettings.LogKeepDaysChoices, LogKeepDays);
     }
 }

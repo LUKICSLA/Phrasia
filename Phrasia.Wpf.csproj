@@ -11,7 +11,7 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);tools\**;_to_delete\**</DefaultItemExcludes>
     <AssemblyName>Phrasia</AssemblyName>
     <ApplicationIcon>Assets\phrasia.ico</ApplicationIcon>
-    <Version>1.24.1</Version>
+    <Version>1.24.2</Version>
     <Product>Phrasia</Product>
     <Authors>Lukáš "LUKI" Maár</Authors>
     <Company>Lukáš "LUKI" Maár</Company>

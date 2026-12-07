@@ -10,13 +10,27 @@
   4. With -Upload: uploads everything to a DRAFT GitHub release v<ver> (needs a token in $env:GITHUB_TOKEN).
      Review the draft, add notes and the SHA-256 checksums, then publish it on GitHub.
 
+  -Channel nightly (used by .github/workflows/nightly.yml): packs into the Velopack channel "nightly"
+  (releases.nightly.json, Phrasia-nightly-Setup.exe ...), the delta is made from the previous nightly, and -Upload
+  publishes a GitHub PRE-release right away (no draft). Installed copies see it only with Settings ›
+  Updates & logs › Update channel = Nightly.
+
 .EXAMPLE
   ./tools/release.ps1
   ./tools/release.ps1 -Upload
+  ./tools/release.ps1 -Channel nightly -Version 1.24.2-nightly.20261208.15 -ReleaseNotes notes.md -Upload
 #>
 param(
     [switch]$Upload,
-    [string]$RepoUrl = "https://github.com/LUKICSLA/Phrasia"
+    [string]$RepoUrl = "https://github.com/LUKICSLA/Phrasia",
+    [ValidateSet("stable", "nightly")]
+    [string]$Channel = "stable",
+    # overrides <Version> from the .csproj (nightly builds)
+    [string]$Version,
+    # markdown file shown as the release notes (optional)
+    [string]$ReleaseNotes,
+    # commit the new tag points at (defaults to the repository's default branch on GitHub)
+    [string]$TargetCommitish
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -25,7 +39,13 @@ Set-Location $root
 [xml]$proj = Get-Content "Phrasia.Wpf.csproj"
 $version = ($proj.Project.PropertyGroup | Where-Object { $_.Version } | Select-Object -First 1).Version
 if (-not $version) { throw "Version not found in Phrasia.Wpf.csproj" }
-Write-Host "Phrasia $version" -ForegroundColor Cyan
+if ($Version) {
+    if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$') { throw "Invalid -Version '$Version'" }
+    $version = $Version
+}
+$nightly = $Channel -eq "nightly"
+if ($nightly -and -not $version.Contains("-")) { throw "A nightly version needs a pre-release suffix, e.g. 1.24.2-nightly.20261208.1" }
+Write-Host "Phrasia $version ($Channel)" -ForegroundColor Cyan
 
 if ($Upload) {
     # fail before building: vpk cannot upload into an existing release (e.g. an older non-Velopack one)
@@ -52,19 +72,23 @@ if (Test-Path $publishDir) { Remove-Item $publishDir -Recurse -Force }
 # start clean: leftovers of this version would make vpk refuse to pack; the previous release is re-downloaded below
 if (Test-Path $releasesDir) { Remove-Item $releasesDir -Recurse -Force }
 dotnet publish Phrasia.Wpf.csproj -c Release -r win-x64 --self-contained true `
-    -p:PublishSingleFile=false -p:DebugType=none -p:DebugSymbols=false -o $publishDir
+    -p:PublishSingleFile=false -p:DebugType=none -p:DebugSymbols=false "-p:Version=$version" -o $publishDir
 if ($LASTEXITCODE) { throw "dotnet publish failed" }
 
 # previous release -> delta package (no release yet / offline is fine: only a full package is made)
 $ErrorActionPreference = "Continue" # vpk logs to stderr; Windows PowerShell would treat that as fatal
 $tokenArgs = if ($env:GITHUB_TOKEN) { @("--token", $env:GITHUB_TOKEN) } else { @() } # avoids API rate limits in CI
-dotnet vpk download github --repoUrl $RepoUrl -o $releasesDir @tokenArgs
+# stable: the default channel ("win"), published releases only; nightly: the previous nightly pre-release
+$channelArgs = if ($nightly) { @("--channel", "nightly") } else { @() }
+$preArgs = if ($nightly) { @("--pre") } else { @() }
+dotnet vpk download github --repoUrl $RepoUrl -o $releasesDir @tokenArgs @channelArgs @preArgs
 $downloadFailed = $LASTEXITCODE
 $ErrorActionPreference = "Stop"
 if ($downloadFailed) { Write-Warning "Previous release not downloaded - building a full package only." }
 
+$notesArgs = if ($ReleaseNotes) { @("--releaseNotes", (Resolve-Path $ReleaseNotes).Path) } else { @() }
 dotnet vpk pack --packId Phrasia --packVersion $version --packDir $publishDir --mainExe Phrasia.exe `
-    --packTitle Phrasia --packAuthors "Lukas Maar" --icon "Assets\phrasia.ico" -o $releasesDir
+    --packTitle Phrasia --packAuthors "Lukas Maar" --icon "Assets\phrasia.ico" -o $releasesDir @channelArgs @notesArgs
 if ($LASTEXITCODE) { throw "vpk pack failed" }
 
 Write-Host "`nSHA-256:" -ForegroundColor Cyan
@@ -72,8 +96,18 @@ Get-ChildItem $releasesDir -File | Where-Object { $_.Name -match "Setup\.exe$|Po
     ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name }
 
 if ($Upload) {
-    dotnet vpk upload github --repoUrl $RepoUrl --token $env:GITHUB_TOKEN -o $releasesDir `
-        --tag "v$version" --releaseName "Phrasia $version"
-    if ($LASTEXITCODE) { throw "vpk upload failed" }
-    Write-Host "Draft release v$version created - add notes and the SHA-256 checksums, then publish it." -ForegroundColor Green
+    $commitArgs = if ($TargetCommitish) { @("--targetCommitish", $TargetCommitish) } else { @() }
+    if ($nightly) {
+        # published at once as a pre-release: stable copies ignore it, nightly copies pick it up
+        dotnet vpk upload github --repoUrl $RepoUrl --token $env:GITHUB_TOKEN -o $releasesDir @channelArgs `
+            --tag "v$version" --releaseName "Phrasia $version (nightly)" --publish --pre @commitArgs
+        if ($LASTEXITCODE) { throw "vpk upload failed" }
+        Write-Host "Nightly pre-release v$version published." -ForegroundColor Green
+    }
+    else {
+        dotnet vpk upload github --repoUrl $RepoUrl --token $env:GITHUB_TOKEN -o $releasesDir `
+            --tag "v$version" --releaseName "Phrasia $version" @commitArgs
+        if ($LASTEXITCODE) { throw "vpk upload failed" }
+        Write-Host "Draft release v$version created - add notes and the SHA-256 checksums, then publish it." -ForegroundColor Green
+    }
 }

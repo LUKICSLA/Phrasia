@@ -25,6 +25,8 @@ new versions on GitHub, which you can turn off.
 - Checks GitHub for a newer release at startup (can be turned off in Settings)
 - One click on **Update** downloads the new version (a small delta when possible) and restarts
   into it. Nothing is downloaded or installed without the user clicking.
+- Two update channels: **Stable** (published releases) and **Nightly** (automatic build of the latest
+  changes, may contain bugs) – switch in Settings › Updates & logs
 
 **Look & feel**
 
@@ -128,6 +130,10 @@ Release packages (installer, portable zip and update packages) are built with
 ./tools/release.ps1            # output in Releases\
 ./tools/release.ps1 -Upload    # also creates a draft GitHub release (needs $env:GITHUB_TOKEN)
 ```
+
+Nightly builds are made by GitHub Actions (`.github/workflows/nightly.yml`) every night with new commits on
+`production`: version `<next patch>-nightly.<date>.<run>`, Velopack channel `nightly`, published as a GitHub
+pre-release (only the last 10 are kept). Stable releases stay as before: push a tag `v<Version>`.
 
 ---
 

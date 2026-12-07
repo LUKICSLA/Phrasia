@@ -54,9 +54,20 @@ public partial class MainWindow : Window
     public const string GitHubUrl = "https://github.com/LUKICSLA";
     public const string Author = "Lukáš \"LUKI\" Maár";
 
-    /// <summary>App version, read from the assembly (&lt;Version&gt; in .csproj) so it lives in one place</summary>
-    public static string AppVersion =>
-        "v" + (typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "1.0.0");
+    /// <summary>App version, read from the assembly (&lt;Version&gt; in .csproj, or -p:Version for nightly builds) so it lives in one place, e.g. "v1.24.1" or "v1.24.2-nightly.20261208.15"</summary>
+    public static string AppVersion => "v" + VersionNumber;
+
+    /// <summary>Version without the "v" prefix; keeps a pre-release suffix, drops the "+commit" build metadata</summary>
+    public static string VersionNumber { get; } = ReadVersion();
+
+    private static string ReadVersion()
+    {
+        var asm = typeof(MainWindow).Assembly;
+        var info = System.Reflection.CustomAttributeExtensions
+            .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(asm)?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(info)) return info.Split('+')[0].Trim();
+        return asm.GetName().Version?.ToString(3) ?? "1.0.0";
+    }
 
     /// <summary>Fills in the title, author and version labels</summary>
     private void InitAbout()

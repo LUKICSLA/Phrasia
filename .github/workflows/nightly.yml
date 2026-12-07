@@ -1,0 +1,134 @@
+name: Nightly (Velopack)
+
+# Automatic nightly build -> Velopack channel "nightly" (Settings › Updates & logs › Update channel = Nightly).
+#   Runs every night, but publishes only when production has new commits since the last nightly build.
+#   Manual run: Actions › Nightly › Run workflow (tick "force" to build without new commits).
+#   Version: next patch after the newest stable version, e.g. 1.24.2-nightly.20261208.15
+#   Published right away as a GitHub PRE-release (stable copies never see it); only the last KEEP nightlies are kept.
+
+on:
+  schedule:
+    - cron: "43 1 * * *" # 01:43 UTC every night
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Build even when there are no new commits"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write # create the pre-release, upload its assets, delete old nightlies
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  KEEP: 10
+
+jobs:
+  nightly:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: production
+          fetch-depth: 0 # tags and history for the version and the release notes
+
+      - name: New commits? Version
+        id: ver
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          # newest nightly release (gh lists the newest first)
+          $last = gh release list --limit 100 --json tagName --jq '.[].tagName' |
+                  Where-Object { $_ -match '-nightly\.' } | Select-Object -First 1
+          $head = git rev-parse HEAD
+          $lastSha = if ($last) { git rev-list -n 1 $last 2>$null } else { "" }
+          if ($last -and $lastSha -eq $head -and $env:FORCE -ne "true") {
+            Write-Host "No new commits since $last - nothing to publish."
+            "skip=true" >> $env:GITHUB_OUTPUT
+            exit 0
+          }
+
+          # base = newest of the project version and the stable tags (vX.Y.Z), next patch
+          [xml]$proj = Get-Content Phrasia.Wpf.csproj
+          $csproj = ($proj.Project.PropertyGroup | Where-Object { $_.Version } | Select-Object -First 1).Version
+          $versions = @([version]$csproj)
+          foreach ($t in git tag --list "v*") { if ($t -match '^v(\d+\.\d+\.\d+)$') { $versions += [version]$Matches[1] } }
+          $base = $versions | Sort-Object -Descending | Select-Object -First 1
+          $date = (Get-Date).ToUniversalTime().ToString("yyyyMMdd")
+          $v = "$($base.Major).$($base.Minor).$($base.Build + 1)-nightly.$date.${{ github.run_number }}"
+
+          "skip=false" >> $env:GITHUB_OUTPUT
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "last=$last" >> $env:GITHUB_OUTPUT
+          Write-Host "Nightly version: $v (previous nightly: $(if ($last) { $last } else { 'none' }))"
+
+      - name: Setup .NET
+        if: steps.ver.outputs.skip != 'true'
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Release notes
+        if: steps.ver.outputs.skip != 'true'
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          LAST: ${{ steps.ver.outputs.last }}
+        run: |
+          $log = if ($env:LAST) { git log "$env:LAST..HEAD" --no-merges --pretty="format:- %s (%h)" }
+                 else { git log -20 --no-merges --pretty="format:- %s (%h)" }
+          $intro = if ($env:LAST) { "Changes since $env:LAST`:" } else { "Latest changes:" }
+          @("## Phrasia $env:VERSION (nightly)", "",
+            "Automatic build of the latest changes - it may contain bugs. Keep a backup of your vault.",
+            "Switch back to Stable in Settings › Updates & logs › Update channel.", "",
+            $intro, "", ($log -join "`n")) | Set-Content release-notes.md -Encoding utf8
+          Get-Content release-notes.md
+
+      - name: Build, pack and publish nightly pre-release
+        if: steps.ver.outputs.skip != 'true'
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >
+          ./tools/release.ps1 -Upload -Channel nightly
+          -Version "${{ steps.ver.outputs.version }}"
+          -ReleaseNotes release-notes.md
+          -TargetCommitish "${{ github.sha }}"
+
+      - name: Delete old nightlies (keep the last ${{ env.KEEP }})
+        if: steps.ver.outputs.skip != 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $old = gh release list --limit 200 --json tagName --jq '.[].tagName' |
+                 Where-Object { $_ -match '-nightly\.' } | Select-Object -Skip ([int]$env:KEEP)
+          foreach ($t in $old) {
+            Write-Host "Deleting $t"
+            gh release delete $t --yes --cleanup-tag
+          }
+
+      - name: Upload packages as workflow artifact
+        if: steps.ver.outputs.skip != 'true' && (success() || failure())
+        uses: actions/upload-artifact@v7
+        with:
+          name: phrasia-nightly-${{ steps.ver.outputs.version }}
+          path: Releases/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Summary
+        if: steps.ver.outputs.skip != 'true'
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          @("### Phrasia $env:VERSION (nightly) published", "",
+            "[Open release](${{ github.server_url }}/${{ github.repository }}/releases/tag/v$env:VERSION)") |
+            Add-Content $env:GITHUB_STEP_SUMMARY
