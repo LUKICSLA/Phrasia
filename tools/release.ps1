@@ -38,17 +38,22 @@ $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
 [xml]$proj = Get-Content "Phrasia.Wpf.csproj"
-$version = ($proj.Project.PropertyGroup | Where-Object { $_.Version } | Select-Object -First 1).Version
-if (-not $version) { throw "Version not found in Phrasia.Wpf.csproj" }
-if ($Version) {
+# PowerShell variables are case-insensitive: $version IS the -Version parameter, so never overwrite it
+# with the .csproj value before it has been read (that silently dropped the nightly version from the workflow)
+$projVersion = ($proj.Project.PropertyGroup | Where-Object { $_.Version } | Select-Object -First 1).Version
+if (-not $projVersion) { throw "Version not found in Phrasia.Wpf.csproj" }
+$explicitVersion = -not [string]::IsNullOrWhiteSpace($Version)
+if ($explicitVersion) {
+    $Version = $Version.Trim()
     if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$') { throw "Invalid -Version '$Version'" }
-    $version = $Version
+} else {
+    $Version = $projVersion
 }
 $nightly = $Channel -eq "nightly"
-if ($nightly -and -not $Version) {
+if ($nightly -and -not $explicitVersion) {
     # no -Version (local run): next patch after the newest of the .csproj version and the stable tags vX.Y.Z,
     # same rule as nightly.yml; the time of day stands in for the workflow's run number
-    $versions = @([version]$version)
+    $versions = @([version]$projVersion)
     foreach ($t in git tag --list "v*") { if ($t -match '^v(\d+\.\d+\.\d+)$') { $versions += [version]$Matches[1] } }
     $base = $versions | Sort-Object -Descending | Select-Object -First 1
     $now = (Get-Date).ToUniversalTime()
