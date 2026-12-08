@@ -134,6 +134,7 @@ internal sealed class SettingsDialog : Window
     // updates & logs
     private readonly CheckBox _updates = Toggle("Check GitHub for a newer version at startup");
     private readonly Button _checkNow = SmallButton("Check now");
+    private readonly Button _whatsNew = SmallButton("What's new");
     private readonly ComboBox _channel = Combo();
     private readonly TextBlock _skippedText = HintBlock("");
     private readonly Button _unskip = SmallButton("Offer it again");
@@ -350,6 +351,9 @@ internal sealed class SettingsDialog : Window
         var updateRow = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
         DockPanel.SetDock(_checkNow, Dock.Right);
         updateRow.Children.Add(_checkNow);
+        _whatsNew.Margin = new Thickness(0, 0, 8, 0);
+        DockPanel.SetDock(_whatsNew, Dock.Right);
+        updateRow.Children.Add(_whatsNew);
         _updates.Margin = new Thickness(0);
         _updates.VerticalAlignment = VerticalAlignment.Center;
         updateRow.Children.Add(_updates);
@@ -557,6 +561,7 @@ internal sealed class SettingsDialog : Window
             try { await owner.CheckForUpdatesNowAsync(this, Selected<string>(_channel)); }
             finally { _checkNow.IsEnabled = true; }
         };
+        _whatsNew.Click += (_, _) => owner.ShowReleaseNotes(this);
         _unskip.Click += (_, _) => { _skippedVersion = null; UpdateSkipped(); };
         _deleteLogs.Click += (_, _) =>
         {

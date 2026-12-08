@@ -120,6 +120,10 @@
                                ToolTip="View decrypted local logs (encrypted on disk, never contain passwords)">Logs</Hyperlink>
                 </TextBlock>
                 <TextBlock DockPanel.Dock="Right" FontSize="12" VerticalAlignment="Center" Margin="0,0,18,0">
+                    <Hyperlink Click="OpenWhatsNew_Click" Foreground="{DynamicResource MutedBrush}" TextDecorations="{x:Null}"
+                               ToolTip="Release notes of this version">What's new</Hyperlink>
+                </TextBlock>
+                <TextBlock DockPanel.Dock="Right" FontSize="12" VerticalAlignment="Center" Margin="0,0,18,0">
                     <Hyperlink Click="OpenAbout_Click" Foreground="{DynamicResource MutedBrush}" TextDecorations="{x:Null}"
                                ToolTip="Version, license (GPL-3.0), source code and third-party notices">About &amp; licenses</Hyperlink>
                 </TextBlock>

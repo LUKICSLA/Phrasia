@@ -128,7 +128,7 @@ Release packages (installer, portable zip and update packages) are built with
 
 ```powershell
 ./tools/release.ps1            # output in Releases\
-./tools/release.ps1 -Upload    # also creates a draft GitHub release (needs $env:GITHUB_TOKEN)
+./tools/release.ps1 -Upload    # also publishes the GitHub release (needs $env:GITHUB_TOKEN)
 ```
 
 Nightly builds are made by GitHub Actions (`.github/workflows/nightly.yml`) every night with new commits on

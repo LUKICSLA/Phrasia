@@ -104,9 +104,12 @@ internal static class AppUpdater
         return new AppUpdate(package.TargetFullRelease.Version.ToString(), package.IsDowngrade, package) { Manager = mgr };
     }
 
-    /// <summary>Downloads the update package (delta when possible); <paramref name="progress"/> gets 0–100</summary>
-    public static Task DownloadAsync(AppUpdate update, Action<int> progress, CancellationToken cancel = default) =>
-        update.Manager.DownloadUpdatesAsync(update.Package, progress, cancelToken: cancel);
+    /// <summary>Downloads the update package (delta when possible) and keeps its release notes for the "What's new" window after the restart; <paramref name="progress"/> gets 0–100</summary>
+    public static async Task DownloadAsync(AppUpdate update, Action<int> progress, CancellationToken cancel = default)
+    {
+        await update.Manager.DownloadUpdatesAsync(update.Package, progress, cancelToken: cancel).ConfigureAwait(false);
+        ReleaseNotes.SavePending(update.Package);
+    }
 
     /// <summary>Starts the Velopack updater, which waits for this process to exit, applies the downloaded update and restarts Phrasia</summary>
     public static void ApplyOnExit(AppUpdate update) =>

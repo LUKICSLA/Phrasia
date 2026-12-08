@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Threading;
 
 namespace Phrasia;
 
@@ -11,6 +12,8 @@ public partial class MainWindow
     /// <summary>When enabled in Settings, checks GitHub in the background a few seconds after start</summary>
     private void InitUpdateCheck()
     {
+        // first start after an update: show the release notes once the window is up
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(ShowWhatsNew));
         AppUpdater.SetChannel(_presetFile.UpdateChannel);
         if (!_presetFile.CheckForUpdates) return;
         if (!AppUpdater.CanUpdate)
@@ -20,6 +23,37 @@ public partial class MainWindow
         }
         _ = CheckForUpdateAsync(TimeSpan.FromSeconds(3));
     }
+
+    /// <summary>Theme keys for the "What's new" window</summary>
+    private static readonly WhatsNewTheme WhatsNewLook = new(
+        Background: "WindowBrush", Surface: "SurfaceBrush", Border: "LineBrush",
+        Text: "TextBrush", Muted: "MutedBrush", Link: "AccentBrush",
+        PrimaryButtonStyle: "PrimaryButton", SecondaryButtonStyle: "SecondaryButton");
+
+    /// <summary>After an update: the automatically generated release notes of the new version (shown once)</summary>
+    private void ShowWhatsNew()
+    {
+        if (ReleaseNotes.TakeForStartup() is not { } info) return;
+        Log.Info("Update: showing release notes {Previous} -> {Version}", info.PreviousVersion ?? "?", info.Version);
+        WhatsNewWindow.ShowFor(this, AppName, info, WhatsNewLook, AppUpdater.RepositoryUrl);
+    }
+
+    /// <summary>"What's new" (footer link, Settings › Updates & logs): the release notes of the running version, any time</summary>
+    internal void ShowReleaseNotes(Window owner)
+    {
+        if (ReleaseNotes.ForCurrentVersion() is { } info)
+        {
+            WhatsNewWindow.ShowFor(owner, AppName, info, WhatsNewLook, AppUpdater.RepositoryUrl);
+            return;
+        }
+        var open = AppMessageBox.Show(owner,
+            $"Phrasia {AppVersion}\n\nRelease notes are part of the copies installed with Phrasia-win-Setup.exe or Phrasia-win-Portable.zip – " +
+            "this copy has none.\n\nOpen the releases page on GitHub?",
+            "What's new", MessageBoxButton.YesNo, MessageBoxImage.Information, MessageBoxResult.Yes);
+        if (open == MessageBoxResult.Yes) OpenUrl(AppUpdater.ReleasesPage);
+    }
+
+    private void OpenWhatsNew_Click(object sender, RoutedEventArgs e) => ShowReleaseNotes(this);
 
     /// <summary>Queries GitHub; any failure (offline, proxy, rate limit) is only logged – the app works the same</summary>
     private async Task CheckForUpdateAsync(TimeSpan delay)
