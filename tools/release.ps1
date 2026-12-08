@@ -18,6 +18,7 @@
 .EXAMPLE
   ./tools/release.ps1
   ./tools/release.ps1 -Upload
+  ./tools/release.ps1 -Channel nightly          # version computed, e.g. 1.24.2-nightly.20261208.1432
   ./tools/release.ps1 -Channel nightly -Version 1.24.2-nightly.20261208.15 -ReleaseNotes notes.md -Upload
 #>
 param(
@@ -44,6 +45,15 @@ if ($Version) {
     $version = $Version
 }
 $nightly = $Channel -eq "nightly"
+if ($nightly -and -not $Version) {
+    # no -Version (local run): next patch after the newest of the .csproj version and the stable tags vX.Y.Z,
+    # same rule as nightly.yml; the time of day stands in for the workflow's run number
+    $versions = @([version]$version)
+    foreach ($t in git tag --list "v*") { if ($t -match '^v(\d+\.\d+\.\d+)$') { $versions += [version]$Matches[1] } }
+    $base = $versions | Sort-Object -Descending | Select-Object -First 1
+    $now = (Get-Date).ToUniversalTime()
+    $version = "$($base.Major).$($base.Minor).$($base.Build + 1)-nightly.$($now.ToString('yyyyMMdd')).$([int]$now.ToString('HHmm'))"
+}
 if ($nightly -and -not $version.Contains("-")) { throw "A nightly version needs a pre-release suffix, e.g. 1.24.2-nightly.20261208.1" }
 Write-Host "Phrasia $version ($Channel)" -ForegroundColor Cyan
 
